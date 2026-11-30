@@ -45,16 +45,9 @@ class TokenBucket:
     def is_allowed(self, key: str) -> RateLimitResult:
         """Consume one token and return whether the bucket had capacity."""
         now = time.time()
-        try:
-            tokens, last_refill = self._storage.get_token_state(key)
-        except Exception:
-            return RateLimitResult(
-                allowed=True,
-                limit=self._limit,
-                remaining=self._limit,
-                reset_after=0.0,
-                current_count=0,
-            )
+        # Storage errors propagate: the middleware applies config.fail_open,
+        # so a down backend is never silently treated as 'allowed'.
+        tokens, last_refill = self._storage.get_token_state(key)
 
         if tokens < 0:
             # First request — start with a full bucket

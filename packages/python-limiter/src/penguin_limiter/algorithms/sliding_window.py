@@ -42,16 +42,9 @@ class SlidingWindow:
     def is_allowed(self, key: str) -> RateLimitResult:
         """Record the request and return whether it falls within quota."""
         now = time.time()
-        try:
-            count = self._storage.add_timestamp(key, now, self._window)
-        except Exception:
-            return RateLimitResult(
-                allowed=True,
-                limit=self._limit,
-                remaining=self._limit,
-                reset_after=self._window,
-                current_count=0,
-            )
+        # Storage errors propagate: the middleware applies config.fail_open,
+        # so a down backend is never silently treated as 'allowed'.
+        count = self._storage.add_timestamp(key, now, self._window)
 
         allowed = count <= self._limit
         remaining = max(0, self._limit - count)

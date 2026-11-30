@@ -177,6 +177,9 @@ class FlaskRateLimiter:
         effective_key_func = key_func or self._key_func
 
         def decorator(fn: F) -> F:
+            # Namespace per route so route counters never share the global key.
+            route_prefix = f"{route_config.key_prefix}:{fn.__module__}.{fn.__qualname__}"
+
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
                 try:
@@ -192,9 +195,9 @@ class FlaskRateLimiter:
                     do_limit, client_ip = should_rate_limit(xff, xri, ra)
                     if not do_limit:
                         return fn(*args, **kwargs)
-                    key = f"{route_config.key_prefix}:{client_ip}"
+                    key = f"{route_prefix}:{client_ip}"
                 else:
-                    key = f"{route_config.key_prefix}:{effective_key_func(request)}"
+                    key = f"{route_prefix}:{effective_key_func(request)}"
 
                 try:
                     result = route_algo.is_allowed(key)
