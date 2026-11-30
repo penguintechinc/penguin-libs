@@ -37,6 +37,7 @@ jobs:
       build_react_hooks: ${{ steps.scope.outputs.build_react_hooks }}
       build_python_split: ${{ steps.scope.outputs.build_python_split }}
       build_go_split: ${{ steps.scope.outputs.build_go_split }}
+      build_rust_spine: ${{ steps.scope.outputs.build_rust_spine }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -83,7 +84,7 @@ jobs:
             esac
           fi
           expected=0
-          for job in build-react build-react-aaa build-python build-python-aaa build-go build-go-aaa build-react-testutils build-flutter build-penguin-pytest build-go-rpc build-go-dal build-go-logging build-go-numa build-go-xdp build-python-rpc build-rust-rpc build-react-form-builder build-react-login build-react-sidebar build-react-console-version build-react-hooks build-python-split build-go-split; do
+          for job in build-react build-react-aaa build-python build-python-aaa build-go build-go-aaa build-react-testutils build-flutter build-penguin-pytest build-go-rpc build-go-dal build-go-logging build-go-numa build-go-xdp build-python-rpc build-rust-rpc build-react-form-builder build-react-login build-react-sidebar build-react-console-version build-react-hooks build-python-split build-go-split build-rust-spine; do
             case "$job" in
               build-react) pkgs="react-libs react-console-version react-form-builder react-login react-sidebar react-hooks" ;;
               build-react-aaa) pkgs="react-aaa" ;;
@@ -108,6 +109,7 @@ jobs:
               build-react-hooks) pkgs="react-hooks" ;;
               build-python-split) pkgs="python-crypto python-security python-http python-libs" ;;
               build-go-split) pkgs="go-logging go-common go-dal go-xdp go-numa" ;;
+              build-rust-spine) pkgs="rust-spine" ;;
               *) echo "::error::no package map for $job"; exit 1 ;;
             esac
             hit=false
@@ -126,7 +128,7 @@ jobs:
             echo "${job//-/_}=$hit" >> "$GITHUB_OUTPUT"
             echo "$job -> $hit"
           done
-          echo "scoped: $expected of 23 jobs expected (run_all=$run_all)"
+          echo "scoped: $expected of 24 jobs expected (run_all=$run_all)"
 
   build-react:
     name: Build & Test React Libs
@@ -819,6 +821,52 @@ jobs:
       - name: Test go-numa
         run: cd packages/go-numa && go test -race ./...
 
+  build-rust-spine:
+    name: Build & Test Rust Spine
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_rust_spine == 'true' }}
+    defaults:
+      run:
+        working-directory: packages/rust-spine
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master (2026-06-30)
+        with:
+          toolchain: 1.97.1
+          components: clippy,rustfmt,llvm-tools
+      - name: Format check
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Test - unit
+        run: cargo test --lib
+      # The integration suite runs against a real, pinned Valkey over TLS with
+      # ACL auth -- never a mock. Its assertions depend on server state only
+      # Valkey produces (XINFO GROUPS PEL counts, concurrent XAUTOCLAIM splits,
+      # MAXLEN ~ trimming bounds), so a skipped container must fail the job
+      # rather than quietly pass.
+      - name: Test - integration (pinned Valkey TLS container)
+        working-directory: .
+        run: make test-integration-spine
+      # M1's >=90% line-coverage deliverable, enforced (not just measured):
+      # `cargo llvm-cov --fail-under-lines 90` exits non-zero below the bar,
+      # so this step can fail the job -- see `make coverage-spine`'s doc
+      # comment for why it runs on the host against a host-mapped Valkey
+      # port rather than the container-network mode `test-integration-spine`
+      # uses.
+      - name: Coverage (>=90% lines)
+        working-directory: .
+        run: |
+          cargo install cargo-llvm-cov --version 0.8.7 --locked
+          make coverage-spine
+      - name: Security - cargo-deny
+        run: |
+          cargo install cargo-deny --version 0.18.9 --locked
+          cargo deny check
+
   ci-gate:
     name: CI gate
     if: always()
@@ -847,6 +895,7 @@ jobs:
       - build-react-hooks
       - build-python-split
       - build-go-split
+      - build-rust-spine
     runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
     steps:
       - name: Verify expected jobs passed
