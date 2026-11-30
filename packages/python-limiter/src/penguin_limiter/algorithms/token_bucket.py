@@ -11,10 +11,13 @@ immediately, then is throttled to the steady-state rate.
 
 from __future__ import annotations
 
+import logging
 import time
 
 from ..algorithms import RateLimitResult
 from ..storage import RateLimitStorage
+
+logger = logging.getLogger(__name__)
 
 
 class TokenBucket:
@@ -78,7 +81,8 @@ class TokenBucket:
         try:
             self._storage.set_token_state(key, tokens, now, self._window * 2)
         except Exception:
-            pass  # fail-open: don't deny if we can't persist state
+            # fail-open: don't deny if we can't persist state
+            logger.debug("token state persist failed; failing open", exc_info=True)
 
         return RateLimitResult(
             allowed=allowed,
