@@ -277,6 +277,7 @@ jobs:
           working-directory: packages/go-h3
       - name: Security - govulncheck
         run: |
+          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-h3 && govulncheck ./...
       - name: Security - gosec
@@ -290,6 +291,7 @@ jobs:
           working-directory: packages/go-common
       - name: Security - govulncheck
         run: |
+          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-common && govulncheck ./...
       - name: Security - gosec
@@ -323,6 +325,7 @@ jobs:
           working-directory: packages/go-aaa
       - name: Security - govulncheck
         run: |
+          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-aaa && govulncheck ./...
       - name: Security - gosec
@@ -431,6 +434,7 @@ jobs:
           working-directory: packages/go-rpc
       - name: Security - govulncheck
         run: |
+          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-rpc && govulncheck ./...
       - name: Security - gosec
@@ -464,6 +468,7 @@ jobs:
           working-directory: packages/go-dal
       - name: Security - govulncheck
         run: |
+          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-dal && govulncheck ./...
       - name: Security - gosec
@@ -497,6 +502,7 @@ jobs:
           working-directory: packages/go-logging
       - name: Security - govulncheck
         run: |
+          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-logging && govulncheck ./...
       - name: Security - gosec
@@ -530,6 +536,7 @@ jobs:
           working-directory: packages/go-numa
       - name: Security - govulncheck
         run: |
+          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-numa && govulncheck ./...
       - name: Security - gosec
@@ -563,6 +570,7 @@ jobs:
           working-directory: packages/go-xdp
       - name: Security - govulncheck
         run: |
+          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-xdp && govulncheck ./...
       - name: Security - gosec
