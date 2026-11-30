@@ -6,7 +6,7 @@ import base64
 import json
 import sys
 from datetime import datetime
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -33,8 +33,8 @@ sys.modules["oci.vault"] = mock_oci.vault
 sys.modules["oci.vault.models"] = mock_oci.vault.models
 sys.modules["oci.secrets"] = mock_oci.secrets
 
-from penguin_sal.adapters.oci_vault import OCIVaultAdapter
-from penguin_sal.core.exceptions import (
+from penguin_sal.adapters.oci_vault import OCIVaultAdapter  # noqa: E402
+from penguin_sal.core.exceptions import (  # noqa: E402
     AdapterNotInstalledError,
     AuthenticationError,
     AuthorizationError,
@@ -42,7 +42,7 @@ from penguin_sal.core.exceptions import (
     ConnectionError,
     SecretNotFoundError,
 )
-from penguin_sal.core.types import ConnectionConfig
+from penguin_sal.core.types import ConnectionConfig  # noqa: E402
 
 
 @pytest.fixture
@@ -133,8 +133,6 @@ class TestOCIVaultAdapterInit:
 
         try:
             # Need to reload the adapter module to trigger the ImportError
-            import importlib
-            import penguin_sal.adapters.oci_vault
 
             # This should raise AdapterNotInstalledError in __init__
             with pytest.raises(AdapterNotInstalledError) as exc_info:
@@ -173,9 +171,7 @@ class TestOCIVaultAdapterConnection:
 
     def test_init_connection_missing_compartment_id(self, mock_oci):
         """Test connection fails without compartment_id."""
-        config = ConnectionConfig(
-            scheme="oci-vault", host="us-ashburn-1", params={}
-        )
+        config = ConnectionConfig(scheme="oci-vault", host="us-ashburn-1", params={})
         adapter = OCIVaultAdapter(config)
         with pytest.raises(ConnectionError) as exc_info:
             adapter._init_connection()
