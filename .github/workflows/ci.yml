@@ -248,6 +248,19 @@ jobs:
         run: cd packages/python-utils && bandit -r src/ -c pyproject.toml
       - name: Security - pip-audit
         run: cd packages/python-utils && pip-audit --ignore-vuln CVE-2026-3219
+      - name: Type check - mypy --strict
+        run: |
+          set -euo pipefail
+          pip install mypy==1.16.1
+          n=0
+          for p in python-libs python-licensing python-secrets python-utils; do
+            [ -d "packages/$p" ] || continue
+            pip install -e "packages/$p[dev]"
+            (cd "packages/$p" && mypy --strict src/)
+            n=$((n + 1))
+          done
+          echo "mypy --strict checked $n packages"
+          [ "$n" -ge 1 ]
 
   build-python-aaa:
     name: Build & Test Python AAA
@@ -797,6 +810,19 @@ jobs:
           pip install -e "packages/python-http[dev]" || pip install -e "packages/python-http"
       - name: Install transition library
         run: pip install -e "packages/python-libs[dev]"
+      - name: Type check - mypy --strict
+        run: |
+          set -euo pipefail
+          pip install mypy==1.16.1
+          n=0
+          for p in python-crypto python-security python-http; do
+            [ -d "packages/$p" ] || continue
+            pip install -e "packages/$p[dev]"
+            (cd "packages/$p" && mypy --strict src/)
+            n=$((n + 1))
+          done
+          echo "mypy --strict checked $n packages"
+          [ "$n" -ge 1 ]
       - name: Lint
         run: |
           cd packages/python-crypto && ruff check src/
