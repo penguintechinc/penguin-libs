@@ -87,7 +87,7 @@ async def serve(app: Any, cfg: ServerConfig | None = None) -> None:
     )
 
     try:
-        await hypercorn_serve(app, hcfg)  # type: ignore[arg-type]
+        await hypercorn_serve(app, hcfg)
     except Exception as exc:
         raise H3ServerError(f"Server failed: {exc}") from exc
 

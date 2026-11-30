@@ -8,7 +8,7 @@ across microservices.
 import uuid
 from contextvars import ContextVar
 
-from flask import Flask, Request, g, request
+from flask import Flask, Request, Response, g, request
 
 # Context variable for storing correlation ID
 _correlation_id: ContextVar[str | None] = ContextVar("correlation_id", default=None)
@@ -112,7 +112,7 @@ class CorrelationMiddleware:
             _correlation_id.set(correlation_id)
 
         @app.after_request
-        def after_request(response):
+        def after_request(response: Response) -> Response:
             """Add correlation ID to response headers."""
             correlation_id = get_correlation_id()
             if correlation_id:
@@ -121,6 +121,6 @@ class CorrelationMiddleware:
             return response
 
         @app.teardown_request
-        def teardown_request(exception=None) -> None:
+        def teardown_request(exception: BaseException | None = None) -> None:
             """Clean up correlation ID from context."""
             _correlation_id.set(None)
