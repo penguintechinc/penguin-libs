@@ -1,7 +1,6 @@
 """Tests for penguin_libs.h3.health module."""
 
 import pytest
-
 from penguin_libs.h3.health import HealthCheck
 
 

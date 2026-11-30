@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 from dataclasses import FrozenInstanceError
 from unittest.mock import MagicMock, mock_open, patch
@@ -26,7 +27,6 @@ _mock_grpc.ServerInterceptor = type("ServerInterceptor", (), {})
 _mock_grpc.Channel = MagicMock
 _mock_grpc.HandlerCallDetails = MagicMock
 
-import sys
 
 _real_grpc = sys.modules.get("grpc")
 _real_jwt = sys.modules.get("jwt")
@@ -82,8 +82,11 @@ if "penguin_libs.grpc.interceptors" in sys.modules:
 if "penguin_libs.grpc.server" in sys.modules:
     del sys.modules["penguin_libs.grpc.server"]
 
-from penguin_libs.grpc.client import ClientOptions, GrpcClient
-from penguin_libs.grpc.interceptors import (
+from penguin_libs.grpc.client import (  # noqa: E402 -- imported after grpc sys.modules mocks
+    ClientOptions,
+    GrpcClient,
+)
+from penguin_libs.grpc.interceptors import (  # noqa: E402 -- imported after grpc sys.modules mocks
     AuditInterceptor,
     AuthInterceptor,
     CorrelationInterceptor,
@@ -91,7 +94,7 @@ from penguin_libs.grpc.interceptors import (
     RateLimitInterceptor,
     RecoveryInterceptor,
 )
-from penguin_libs.grpc.server import (
+from penguin_libs.grpc.server import (  # noqa: E402 -- imported after grpc sys.modules mocks
     ServerOptions,
     _enable_reflection,
     create_server,
@@ -390,7 +393,7 @@ class TestAuthInterceptor:
         continuation = MagicMock()
         details = self._make_handler_call_details("/pkg.Svc/Do", {"authorization": "Basic abc"})
 
-        result = interceptor.intercept_service(continuation, details)
+        interceptor.intercept_service(continuation, details)
         continuation.assert_not_called()
 
     def test_valid_token(self):
@@ -416,7 +419,7 @@ class TestAuthInterceptor:
 
         jwt_mod.decode = MagicMock(side_effect=jwt_mod.ExpiredSignatureError("expired"))
 
-        result = interceptor.intercept_service(continuation, details)
+        interceptor.intercept_service(continuation, details)
         continuation.assert_not_called()
 
     def test_invalid_token(self):
@@ -428,7 +431,7 @@ class TestAuthInterceptor:
 
         jwt_mod.decode = MagicMock(side_effect=jwt_mod.InvalidTokenError("bad"))
 
-        result = interceptor.intercept_service(continuation, details)
+        interceptor.intercept_service(continuation, details)
         continuation.assert_not_called()
 
     def test_custom_algorithms(self):
@@ -476,7 +479,7 @@ class TestRateLimitInterceptor:
         interceptor.intercept_service(continuation, details)
 
         # Third should be blocked
-        result = interceptor.intercept_service(continuation, details)
+        interceptor.intercept_service(continuation, details)
         # Should return an abort handler, not "handler"
         assert continuation.call_count == 2
 
@@ -831,8 +834,8 @@ class TestCreateServer:
         grpc_mod.server = MagicMock(return_value=MagicMock())
         health_mod = sys.modules["grpc_health.v1.health"]
         health_mod.HealthServicer = MagicMock(return_value=MagicMock())
-        health_pb2_grpc_mod = sys.modules["grpc_health.v1.health_pb2_grpc"]
-        reflection_mod = sys.modules["grpc_reflection.v1alpha.reflection"]
+        sys.modules["grpc_health.v1.health_pb2_grpc"]
+        sys.modules["grpc_reflection.v1alpha.reflection"]
 
         server = create_server()
         grpc_mod.server.assert_called_once()
@@ -849,11 +852,11 @@ class TestCreateServer:
 
     def test_no_health_check(self):
         grpc_mod.server = MagicMock(return_value=MagicMock())
-        reflection_mod = sys.modules["grpc_reflection.v1alpha.reflection"]
+        sys.modules["grpc_reflection.v1alpha.reflection"]
 
         opts = ServerOptions(enable_health_check=False)
         with patch("penguin_libs.grpc.server.register_health_check") as mock_health:
-            server = create_server(options=opts)
+            create_server(options=opts)
             mock_health.assert_not_called()
 
     def test_no_reflection(self):
@@ -863,7 +866,7 @@ class TestCreateServer:
 
         opts = ServerOptions(enable_reflection=False)
         with patch("penguin_libs.grpc.server._enable_reflection") as mock_ref:
-            server = create_server(options=opts)
+            create_server(options=opts)
             mock_ref.assert_not_called()
 
 

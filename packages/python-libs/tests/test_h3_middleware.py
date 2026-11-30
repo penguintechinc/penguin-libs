@@ -4,7 +4,6 @@ import logging
 import uuid
 
 import pytest
-
 from penguin_libs.h3.middleware import (
     AuthMiddleware,
     CorrelationIDMiddleware,
