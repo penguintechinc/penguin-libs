@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NoReturn
 
 from penguin_sal.core.base_adapter import BaseAdapter
 from penguin_sal.core.exceptions import (
@@ -201,7 +201,7 @@ class KubernetesSecretsAdapter(BaseAdapter):
             result = self._api_client.patch_namespaced_secret(key, self._namespace, k8s_secret)
         except Exception as e:
             # Check if it's 404 (not found)
-            if hasattr(e, "status") and e.status == 404:  # type: ignore[attr-defined]
+            if hasattr(e, "status") and e.status == 404:
                 # Create if doesn't exist
                 try:
                     result = self._api_client.create_namespaced_secret(self._namespace, k8s_secret)
@@ -238,7 +238,7 @@ class KubernetesSecretsAdapter(BaseAdapter):
             self._api_client.delete_namespaced_secret(key, self._namespace)
             return True
         except Exception as e:
-            if hasattr(e, "status") and e.status == 404:  # type: ignore[attr-defined]
+            if hasattr(e, "status") and e.status == 404:
                 return False
             self._raise_for_api_exception(e, f"Failed to delete secret '{key}'")
 
@@ -292,7 +292,7 @@ class KubernetesSecretsAdapter(BaseAdapter):
             self._api_client.read_namespaced_secret(key, self._namespace)
             return True
         except Exception as e:
-            if hasattr(e, "status") and e.status == 404:  # type: ignore[attr-defined]
+            if hasattr(e, "status") and e.status == 404:
                 return False
             # Ignore other errors and return False
             return False
@@ -325,7 +325,7 @@ class KubernetesSecretsAdapter(BaseAdapter):
         exc: Exception,
         message: str,
         secret_key: str | None = None,
-    ) -> None:
+    ) -> NoReturn:
         """Raise appropriate penguin-sal exception for Kubernetes API error.
 
         Args:
@@ -339,7 +339,7 @@ class KubernetesSecretsAdapter(BaseAdapter):
             BackendError: For all other errors.
         """
         if hasattr(exc, "status"):
-            status = exc.status  # type: ignore[attr-defined]
+            status = exc.status
             if status == 404:
                 if secret_key:
                     raise SecretNotFoundError(secret_key, backend="k8s")

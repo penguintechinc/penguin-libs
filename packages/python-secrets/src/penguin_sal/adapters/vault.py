@@ -78,7 +78,7 @@ class VaultAdapter(BaseAdapter):
             mount_point = self.config.params.get("mount_point", "secret")
             path = key.strip("/")
             if kv_version == "2":
-                kwargs = {"path": path, "mount_point": mount_point}
+                kwargs: dict[str, Any] = {"path": path, "mount_point": mount_point}
                 if version is not None:
                     kwargs["version"] = version
                 response = self.client.secrets.kv.v2.read_secret_version(**kwargs)
@@ -92,9 +92,7 @@ class VaultAdapter(BaseAdapter):
                     metadata=metadata,
                 )
             else:
-                response = self.client.secrets.kv.v1.read_secret_version(
-                    path=path, mount_point=mount_point
-                )
+                response = self.client.secrets.kv.v1.read_secret(path=path, mount_point=mount_point)
                 return Secret(key=key, value=response["data"])
         except InvalidPath as e:
             raise SecretNotFoundError(key, backend="vault") from e
@@ -149,7 +147,7 @@ class VaultAdapter(BaseAdapter):
                     path=path, mount_point=mount_point
                 )
             else:
-                self.client.secrets.kv.v1.delete_secret_version(path=path, mount_point=mount_point)
+                self.client.secrets.kv.v1.delete_secret(path=path, mount_point=mount_point)
             return True
         except InvalidPath:
             return False
@@ -192,7 +190,10 @@ class VaultAdapter(BaseAdapter):
         if not self.client:
             return False
         try:
-            return self.client.sys.is_initialized() and not self.client.sys.is_sealed()
+            # types-hvac leaves these two calls unannotated.
+            initialized = self.client.sys.is_initialized()  # type: ignore[no-untyped-call]
+            sealed = self.client.sys.is_sealed()  # type: ignore[no-untyped-call]
+            return bool(initialized and not sealed)
         except (VaultDown, VaultError, Exception):
             return False
 

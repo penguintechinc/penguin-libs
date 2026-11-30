@@ -56,6 +56,7 @@ dev = [
     "mypy>=1.0",
     "bandit>=1.7.0",
     "hvac>=2.0.0",
+    "types-hvac==2.4.0.20261102",
 ]
 
 [project.urls]
@@ -80,6 +81,24 @@ select = ["E", "F", "I", "N", "W", "UP"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
+
+# Optional backend SDKs: untyped or not installed with ".[dev]"; scoped per module.
+[[tool.mypy.overrides]]
+module = [
+    "hvac.*",
+    "boto3.*",
+    "botocore.*",
+    "google.*",
+    "azure.*",
+    "oci.*",
+    "kubernetes.*",
+    "conjur.*",
+    "infisicalsdk.*",
+    "onepasswordconnectsdk.*",
+    "passbolt_python_api.*",
+    "dopplersdk.*",
+]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -197,9 +197,7 @@ class TestVaultAdapterGet:
         adapter = VaultAdapter(config)
         adapter.client = MagicMock()
         adapter._connected = True
-        adapter.client.secrets.kv.v1.read_secret_version.return_value = {
-            "data": {"password": "secret123"}
-        }
+        adapter.client.secrets.kv.v1.read_secret.return_value = {"data": {"password": "secret123"}}
         secret = adapter.get("admin/password")
         assert secret.key == "admin/password"
         assert secret.value == {"password": "secret123"}
@@ -322,7 +320,7 @@ class TestVaultAdapterDelete:
         adapter._connected = True
         result = adapter.delete("app/secret")
         assert result is True
-        adapter.client.secrets.kv.v1.delete_secret_version.assert_called_once()
+        adapter.client.secrets.kv.v1.delete_secret.assert_called_once()
 
     def test_delete_not_found(self, adapter: VaultAdapter) -> None:
         """Test delete returns False for missing secret."""
