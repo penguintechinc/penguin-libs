@@ -243,3 +243,12 @@ async def test_async_concurrent_tasks_isolated(adb: AsyncDB) -> None:
     await asyncio.wait_for(task, 5)
     assert seen == 0
     assert await anames(adb) == ["t"]
+
+
+def test_savepoint_fix_skips_non_sqlite() -> None:
+    from types import SimpleNamespace
+
+    from penguin_dal.db import _enable_sqlite_savepoints
+
+    engine = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+    _enable_sqlite_savepoints(engine)  # no listeners registered, no error

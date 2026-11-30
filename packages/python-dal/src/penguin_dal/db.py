@@ -407,7 +407,7 @@ class DB:
             SQLAlchemy Table referenced in the query.
         """
         if query.table is not None:
-            return query.table
+            return cast(Table, query.table)
         raise ValueError("Cannot determine table from query")
 
     def commit(self) -> None:
@@ -621,7 +621,8 @@ class DB:
                 warnings.warn(
                     "Potential SQL injection: query contains quoted string literals "
                     "in WHERE/VALUES/IN clause but no placeholders provided. "
-                    "Pass values via the placeholders parameter, or disable with check_injection=False.",
+                    "Pass values via the placeholders parameter, "
+                    "or disable with check_injection=False.",
                     DALSecurityWarning,
                     stacklevel=2,
                 )
@@ -778,8 +779,7 @@ class AsyncDB:
         echo: bool = False,
         migrate: bool = False,
     ) -> None:
-        from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-        from sqlalchemy.orm import sessionmaker as sync_sessionmaker
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
         self._uri = ensure_async_uri(uri)
         self._engine = create_async_engine(
@@ -788,7 +788,7 @@ class AsyncDB:
             **get_engine_kwargs(self._uri, pool_size),
         )
         _enable_sqlite_savepoints(self._engine.sync_engine)
-        self._session_factory = sync_sessionmaker(
+        self._session_factory = async_sessionmaker(
             bind=self._engine,
             class_=AsyncSession,
             expire_on_commit=False,
@@ -851,7 +851,7 @@ class AsyncDB:
 
     def _extract_table(self, query: Query) -> Table:
         if query.table is not None:
-            return query.table
+            return cast(Table, query.table)
         raise ValueError("Cannot determine table from query")
 
     async def commit(self) -> None:
@@ -1032,8 +1032,8 @@ class AsyncDB:
                     return_rowcount=True
                 )
         """
-        from collections import OrderedDict
         import warnings
+        from collections import OrderedDict
 
         from penguin_dal.exceptions import DALSecurityWarning
         from penguin_dal.query import Row, Rows
@@ -1050,7 +1050,8 @@ class AsyncDB:
                 warnings.warn(
                     "Potential SQL injection: query contains quoted string literals "
                     "in WHERE/VALUES/IN clause but no placeholders provided. "
-                    "Pass values via the placeholders parameter, or disable with check_injection=False.",
+                    "Pass values via the placeholders parameter, "
+                    "or disable with check_injection=False.",
                     DALSecurityWarning,
                     stacklevel=2,
                 )
