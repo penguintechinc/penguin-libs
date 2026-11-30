@@ -114,7 +114,7 @@ class FlaskRateLimiter:
             from flask import abort, request
         except ImportError:
             try:
-                from quart import abort, request  # type: ignore[no-reattr]
+                from quart import abort, request  # type: ignore[no-redef,assignment,unused-ignore]
             except ImportError:
                 return None
 
@@ -140,8 +140,7 @@ class FlaskRateLimiter:
             abort(503)
 
         if not result.allowed:
-            response = abort(429)
-            return response
+            abort(429)
 
         return None
 
@@ -185,7 +184,7 @@ class FlaskRateLimiter:
                 try:
                     from flask import abort, request
                 except ImportError:
-                    from quart import abort, request  # type: ignore[no-reattr]
+                    from quart import abort, request  # type: ignore[no-redef,assignment,unused-ignore]
 
                 # Private-IP bypass for this route
                 if route_config.skip_private_ips:
