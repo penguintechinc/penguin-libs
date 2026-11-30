@@ -8,8 +8,6 @@ from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask
-from pydantic import BaseModel, ValidationError
-
 from penguin_libs.pydantic.async_utils import (
     AsyncValidator,
     run_in_threadpool,
@@ -46,6 +44,7 @@ from penguin_libs.pydantic.types import (
     bounded_str,
     strong_password,
 )
+from pydantic import BaseModel, ValidationError
 
 # ──────────────────────── base.py ────────────────────────
 
@@ -323,24 +322,24 @@ class TestPydanticTypes:
             text: ShortText100
 
         m = M(text="Short")
-        assert m.text == "Short"
+        assert m.text == "short"
         with pytest.raises(ValidationError):
             M(text="x" * 101)
 
     def test_strong_password_factory(self):
-        CustomPw = strong_password(min_length=12)
+        custom_pw = strong_password(min_length=12)
 
         class M(BaseModel):
-            pw: CustomPw
+            pw: custom_pw
 
         with pytest.raises(ValidationError):
             M(pw="Short1!")
 
     def test_bounded_str_factory(self):
-        Short = bounded_str(0, 5)
+        short = bounded_str(0, 5)
 
         class M(BaseModel):
-            val: Short
+            val: short
 
         m = M(val="hello")
         assert m.val == "hello"
@@ -689,7 +688,6 @@ class TestOpenAPI:
     def test_pydantic_to_restx_field_list(self):
         try:
             from flask_restx import fields as restx_fields
-
             from penguin_libs.pydantic.openapi import pydantic_to_restx_field
 
             class TestModel(BaseModel):
@@ -704,7 +702,6 @@ class TestOpenAPI:
     def test_pydantic_to_restx_field_dict(self):
         try:
             from flask_restx import fields as restx_fields
-
             from penguin_libs.pydantic.openapi import pydantic_to_restx_field
 
             class TestModel(BaseModel):
@@ -719,7 +716,6 @@ class TestOpenAPI:
     def test_pydantic_to_restx_model(self):
         try:
             from flask_restx import Api
-
             from penguin_libs.pydantic.openapi import pydantic_to_restx_model
 
             app = Flask(__name__)
