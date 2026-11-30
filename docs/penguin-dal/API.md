@@ -27,6 +27,8 @@ Main synchronous database class. Reflects table schema from the database automat
 |--------|-------------|
 | `db.commit()` | Commit current transaction |
 | `db.rollback()` | Rollback current transaction |
+| `with db.transaction() as tx:` | Atomic block on one connection; commit on exit, rollback + re-raise on error; nested = SAVEPOINT |
+| `async with adb.transaction() as tx:` | Async twin; `await tx.<table>.insert(...)`, `await tx(query).select()` |
 | `db.close()` | Close the connection |
 
 ### Query Building
