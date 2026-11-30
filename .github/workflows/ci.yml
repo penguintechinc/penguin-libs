@@ -262,7 +262,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.10'
           cache: false
       - run: go test ./...
         working-directory: packages/go-common
@@ -273,11 +273,11 @@ jobs:
       - name: Lint - go-h3
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.12.2
+          version: v2.15.0
           working-directory: packages/go-h3
       - name: Security - govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-h3 && govulncheck ./...
       - name: Security - gosec
         run: |
@@ -286,11 +286,11 @@ jobs:
       - name: Lint - go-common
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.12.2
+          version: v2.15.0
           working-directory: packages/go-common
       - name: Security - govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-common && govulncheck ./...
       - name: Security - gosec
         run: |
@@ -308,7 +308,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.10'
           cache: false
       - name: Build
         run: cd packages/go-aaa && go build ./...
@@ -319,11 +319,11 @@ jobs:
       - name: Lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.12.2
+          version: v2.15.0
           working-directory: packages/go-aaa
       - name: Security - govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-aaa && govulncheck ./...
       - name: Security - gosec
         run: |
@@ -411,7 +411,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.10'
           cache: false
       - name: Build
         run: cd packages/go-rpc && go build ./...
@@ -427,11 +427,11 @@ jobs:
       - name: Lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.12.2
+          version: v2.15.0
           working-directory: packages/go-rpc
       - name: Security - govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-rpc && govulncheck ./...
       - name: Security - gosec
         run: |
@@ -449,7 +449,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.10'
           cache: false
       - name: Build
         run: cd packages/go-dal && go build ./...
@@ -460,11 +460,11 @@ jobs:
       - name: Lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.12.2
+          version: v2.15.0
           working-directory: packages/go-dal
       - name: Security - govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-dal && govulncheck ./...
       - name: Security - gosec
         run: |
@@ -482,7 +482,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.10'
           cache: false
       - name: Build
         run: cd packages/go-logging && go build ./...
@@ -493,11 +493,11 @@ jobs:
       - name: Lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.12.2
+          version: v2.15.0
           working-directory: packages/go-logging
       - name: Security - govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-logging && govulncheck ./...
       - name: Security - gosec
         run: |
@@ -515,7 +515,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.10'
           cache: false
       - name: Build
         run: cd packages/go-numa && go build ./...
@@ -526,11 +526,11 @@ jobs:
       - name: Lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.12.2
+          version: v2.15.0
           working-directory: packages/go-numa
       - name: Security - govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-numa && govulncheck ./...
       - name: Security - gosec
         run: |
@@ -548,7 +548,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.10'
           cache: false
       - name: Build
         run: cd packages/go-xdp && go build ./...
@@ -559,11 +559,11 @@ jobs:
       - name: Lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.12.2
+          version: v2.15.0
           working-directory: packages/go-xdp
       - name: Security - govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-xdp && govulncheck ./...
       - name: Security - gosec
         run: |
@@ -796,7 +796,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.10'
           cache: false
       - name: Build go-logging
         run: cd packages/go-logging && go build ./...
