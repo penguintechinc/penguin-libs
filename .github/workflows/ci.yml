@@ -830,6 +830,16 @@ jobs:
     needs: changes
     runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_python_limiter == 'true' }}
+    services:
+      # Real Redis for tests/test_redis_integration.py (unit tests use fakeredis[lua])
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      REDIS_URL: redis://localhost:6379/0
     defaults:
       run:
         working-directory: packages/python-limiter
@@ -844,6 +854,9 @@ jobs:
         run: pip install -e ".[dev]"
       - name: Test (coverage >= 90%)
         run: pytest tests/ -v --tb=short --cov=penguin_limiter --cov-report=term-missing --cov-fail-under=90
+      - name: Assert real-Redis integration tests ran (not skipped)
+        run: pytest tests/test_redis_integration.py -q -rs | tee /tmp/redis-it.log && ! grep -q SKIPPED /tmp/redis-it.log
+        shell: bash -o pipefail {0}
 
   ci-gate:
     name: CI gate
