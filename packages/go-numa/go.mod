@@ -3,7 +3,7 @@ module github.com/penguintechinc/penguin-libs/packages/go-numa
 
 go 1.26.0
 
-toolchain go1.26.10
+toolchain go1.26.11
 
 require (
 	github.com/penguintechinc/penguin-libs/packages/go-logging v0.0.0
