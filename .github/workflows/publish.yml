@@ -110,7 +110,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -602,7 +601,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -703,7 +701,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -1022,7 +1019,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -1079,7 +1075,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -1136,7 +1131,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -1193,7 +1187,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -1250,7 +1243,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
