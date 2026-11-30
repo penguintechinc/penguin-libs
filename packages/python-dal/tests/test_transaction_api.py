@@ -252,3 +252,24 @@ def test_savepoint_fix_skips_non_sqlite() -> None:
 
     engine = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
     _enable_sqlite_savepoints(engine)  # no listeners registered, no error
+
+
+def test_failed_tx_span_leaks_no_sql_or_params(db: DB) -> None:
+    """Regression (security MEDIUM): exception text with bound params must not reach OTel."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    secret = "s3cr3t-ssn-123-45-6789"
+    _EXPORTER.clear()
+    with pytest.raises(SQLAlchemyError):
+        with db.transaction() as tx:
+            tx.executesql("INSERT INTO no_such_table (x) VALUES (?)", (secret,))
+    spans = [s for s in _EXPORTER.get_finished_spans() if s.name == "penguin_dal.transaction"]
+    assert len(spans) == 1
+    span = spans[0]
+    assert span.events == () or len(span.events) == 0
+    assert span.status.status_code.name == "ERROR"
+    assert not span.status.description
+    assert span.attributes["error.type"] == "OperationalError"
+    blob = repr(dict(span.attributes)) + repr(span.status)
+    assert secret not in blob
+    assert "no_such_table" not in blob

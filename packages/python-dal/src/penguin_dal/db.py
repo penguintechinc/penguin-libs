@@ -111,16 +111,22 @@ def _tx_span(name: str, dialect: str, nested: bool) -> Iterator[Any]:
     if tracer is None:  # pragma: no cover - exercised only without the extra
         yield None
         return
+    from opentelemetry import trace
+
     with tracer.start_as_current_span(
         name,
         attributes={"db.system": dialect, "penguin_dal.tx.nested": nested},
-        record_exception=True,
-        set_status_on_exception=True,
+        record_exception=False,
+        set_status_on_exception=False,
     ) as span:
         try:
             yield span
-        except BaseException:
+        except BaseException as exc:
+            # Never record str(exc)/traceback: SQLAlchemy errors embed SQL and
+            # bound params (PII/secrets). Only the exception class name.
             span.set_attribute("penguin_dal.tx.outcome", "rollback")
+            span.set_attribute("error.type", type(exc).__name__)
+            span.set_status(trace.Status(trace.StatusCode.ERROR))
             raise
         span.set_attribute("penguin_dal.tx.outcome", "commit")
 
