@@ -1,10 +1,10 @@
 """Tests for streaming backends."""
+
 from __future__ import annotations
 
 import base64
 import json
 import sys
-from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -13,13 +13,17 @@ import pytest
 sys.modules["confluent_kafka"] = MagicMock()
 sys.modules["valkey"] = MagicMock()
 
-from penguin_dal.stream.kafka import KafkaConfig, KafkaConsumer, KafkaProducer
-from penguin_dal.stream.redis_streams import (
+from penguin_dal.stream.kafka import (  # noqa: E402 -- imported after sys.modules mocks
+    KafkaConfig,
+    KafkaConsumer,
+    KafkaProducer,
+)
+from penguin_dal.stream.redis_streams import (  # noqa: E402 -- imported after sys.modules mocks
     RedisStreamConfig,
     RedisStreamConsumer,
     RedisStreamProducer,
 )
-from penguin_dal.stream.valkey_streams import (
+from penguin_dal.stream.valkey_streams import (  # noqa: E402 -- imported after sys.modules mocks
     ValkeyStreamConfig,
     ValkeyStreamConsumer,
     ValkeyStreamProducer,

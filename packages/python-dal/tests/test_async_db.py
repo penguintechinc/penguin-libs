@@ -56,7 +56,7 @@ class TestAsyncDB:
         assert len(rows) == 3
 
     async def test_select_filter(self, async_db):
-        rows = await async_db(async_db.users.active == True).select()
+        rows = await async_db(async_db.users.active == True).select()  # noqa: E712 -- DAL field == builds SQL predicate
         assert len(rows) == 2
 
     async def test_select_first(self, async_db):
@@ -83,7 +83,7 @@ class TestAsyncDB:
         assert remaining == 2
 
     async def test_count(self, async_db):
-        count = await async_db(async_db.users.active == True).count()
+        count = await async_db(async_db.users.active == True).count()  # noqa: E712 -- DAL field == builds SQL predicate
         assert count == 2
 
     async def test_exists(self, async_db):

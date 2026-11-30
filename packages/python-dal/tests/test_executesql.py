@@ -1,15 +1,13 @@
 """Tests for DB.executesql and AsyncDB.executesql."""
 
-from collections import OrderedDict
 import warnings
+from collections import OrderedDict
 
 import pytest
-from sqlalchemy import text
 
-from penguin_dal.db import DB, AsyncDB
 from penguin_dal.exceptions import DALSecurityWarning
 from penguin_dal.field import Field
-from penguin_dal.query import Rows, Row
+from penguin_dal.query import Row, Rows
 
 
 class TestDBExecutesql:
@@ -180,12 +178,12 @@ class TestDBExecutesql:
 
     def test_no_injection_warning_for_non_sql_quotes(self, db):
         """No warning for quotes not in sensitive clauses."""
-        with warnings.catch_warnings(record=True) as w:
+        with warnings.catch_warnings(record=True):
             warnings.simplefilter("always")
             # Comment with quotes - not a WHERE/VALUES clause
             db.executesql("SELECT 1 -- Comment with 'quotes'")
             # May or may not warn depending on heuristic - just ensure it doesn't crash
-            assert isinstance(result := db.executesql("SELECT 1"), list)
+            assert isinstance(db.executesql("SELECT 1"), list)
 
     def test_empty_result_set(self, db):
         """Empty result set returns empty list."""
