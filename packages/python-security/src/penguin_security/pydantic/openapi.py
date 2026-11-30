@@ -11,7 +11,7 @@ from pydantic.fields import FieldInfo
 try:
     from flask_restx import fields as restx_fields
 except ImportError:
-    restx_fields = None  # type: ignore
+    restx_fields = None
 
 
 def pydantic_to_restx_field(field_info: FieldInfo, annotation: Any) -> Any:

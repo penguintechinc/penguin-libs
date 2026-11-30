@@ -86,7 +86,7 @@ def validate_query_params[T: BaseModel](model_class: type[T]) -> T:
 def validated_request(
     body_model: type[BaseModel] | None = None,
     query_model: type[BaseModel] | None = None,
-) -> Callable:
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """
     Decorator that validates request body and/or query parameters.
 
@@ -106,13 +106,13 @@ def validated_request(
             return {"user": body.model_dump(), "page": query.page}
     """
 
-    def decorator(func: Callable) -> Callable:
+    def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
         is_async = asyncio.iscoroutinefunction(func)
 
         if is_async:
 
             @wraps(func)
-            async def async_wrapper(*args, **kwargs):
+            async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
                 try:
                     if body_model:
                         kwargs["body"] = validate_body(body_model)
@@ -127,7 +127,7 @@ def validated_request(
         else:
 
             @wraps(func)
-            def sync_wrapper(*args, **kwargs):
+            def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
                 try:
                     if body_model:
                         kwargs["body"] = validate_body(body_model)

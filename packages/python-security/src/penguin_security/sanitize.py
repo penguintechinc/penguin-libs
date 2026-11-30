@@ -32,7 +32,7 @@ def sanitize_html(text: str) -> str:
 
     # Remove script tags but try to preserve text content for non-dangerous scripts
     # Pattern: extract content between script tags, then remove the tags entirely if it contains dangerous code  # noqa: E501
-    def sanitize_script_tag(match):
+    def sanitize_script_tag(match: re.Match[str]) -> str:
         content = match.group(1)
         # Remove dangerous JavaScript functions/patterns
         dangerous_patterns = [
