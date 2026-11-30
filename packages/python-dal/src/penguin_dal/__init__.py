@@ -1,6 +1,6 @@
 """Penguin-DAL: SQLAlchemy runtime wrapper with PyDAL ergonomics."""
 
-from penguin_dal.db import DB, AsyncDB, DatabaseManager
+from penguin_dal.db import DB, AsyncDB, AsyncTx, DatabaseManager, Tx
 from penguin_dal.exceptions import DALError, DALSecurityWarning, TableNotFoundError, ValidationError
 from penguin_dal.factory import create_dal
 from penguin_dal.field import Field
@@ -108,6 +108,8 @@ __all__ = [
     "DAL",
     "AsyncDB",
     "DatabaseManager",
+    "Tx",
+    "AsyncTx",
     # Fields & tables
     "Field",
     "TableProxy",

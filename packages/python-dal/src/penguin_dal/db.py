@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from typing import Any, cast
 
-from sqlalchemy import MetaData, Table, create_engine
+from sqlalchemy import MetaData, Table, create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from penguin_dal.backends import ensure_async_uri, get_engine_kwargs, normalize_uri
@@ -53,16 +54,182 @@ def _shape_result(
     return [tuple(row) for row in rows]
 
 
-class Tx:
-    """Raw-SQL executor bound to one open connection inside a transaction.
+def _enable_sqlite_savepoints(engine: Any) -> None:
+    """Make SAVEPOINT work on SQLite (pysqlite and aiosqlite).
 
-    Yielded by DB.transaction(); every executesql() call on this instance
-    runs on the same pinned connection so multi-statement raw-SQL units
-    (advisory locks, hash-chain writes) share session state.
+    The sqlite3 driver's legacy implicit-transaction handling breaks
+    SAVEPOINT/begin_nested. Per the SQLAlchemy SQLite docs, turn driver-level
+    transaction control off and let SQLAlchemy emit BEGIN itself. No-op for
+    other dialects.
+    """
+    if engine.dialect.name != "sqlite":
+        return
+
+    @event.listens_for(engine, "connect")
+    def _no_driver_tx(dbapi_conn: Any, _record: Any) -> None:
+        dbapi_conn.isolation_level = None
+
+    @event.listens_for(engine, "begin")
+    def _emit_begin(conn: Any) -> None:
+        conn.exec_driver_sql("BEGIN")
+
+
+def _route(db: Any) -> Any:
+    """Return the active transaction's pinned session, else the DB session factory.
+
+    Read via ``__dict__`` so DB objects built without ``__init__`` (test
+    doubles, subclasses) keep the plain auto-commit behaviour.
+    """
+    var = db.__dict__.get("_active_tx")
+    tx = var.get() if var is not None else None
+    return tx._session if tx is not None else db._session_factory
+
+
+def _tracer() -> Any:
+    """Return an OpenTelemetry tracer, or None when opentelemetry-api is absent.
+
+    The API package is an optional extra (``penguin-dal[otel]``); without it
+    the transaction runs untraced. With the API but no SDK configured, the
+    global no-op tracer is returned, so a dead exporter never breaks a query.
+    """
+    try:
+        from opentelemetry import trace
+    except ImportError:  # pragma: no cover - exercised only without the extra
+        return None
+    return trace.get_tracer("penguin_dal")
+
+
+@contextmanager
+def _tx_span(name: str, dialect: str, nested: bool) -> Iterator[Any]:
+    """Wrap a transaction in an OTel span recording outcome and nesting.
+
+    Sets ``db.system``, ``penguin_dal.tx.nested`` and, on exit,
+    ``penguin_dal.tx.outcome`` (commit/rollback). No SQL text or bound
+    parameters are recorded, so PII never enters span attributes.
+    """
+    tracer = _tracer()
+    if tracer is None:  # pragma: no cover - exercised only without the extra
+        yield None
+        return
+    from opentelemetry import trace
+
+    with tracer.start_as_current_span(
+        name,
+        attributes={"db.system": dialect, "penguin_dal.tx.nested": nested},
+        record_exception=False,
+        set_status_on_exception=False,
+    ) as span:
+        try:
+            yield span
+        except BaseException as exc:
+            # Never record str(exc)/traceback: SQLAlchemy errors embed SQL and
+            # bound params (PII/secrets). Only the exception class name.
+            span.set_attribute("penguin_dal.tx.outcome", "rollback")
+            span.set_attribute("error.type", type(exc).__name__)
+            span.set_status(trace.Status(trace.StatusCode.ERROR))
+            raise
+        span.set_attribute("penguin_dal.tx.outcome", "commit")
+
+
+class _PinnedSession:
+    """Session stand-in that routes QuerySet/TableProxy DML onto a pinned connection.
+
+    QuerySet and TableProxy call ``session.execute()`` then ``session.commit()``
+    per statement. Inside a transaction the commit must be deferred to the
+    enclosing ``transaction()`` block, so ``commit()`` here is a no-op and the
+    context manager never closes the shared connection.
     """
 
     def __init__(self, conn: Any) -> None:
         self._conn = conn
+
+    def __call__(self) -> _PinnedSession:
+        return self
+
+    def __enter__(self) -> _PinnedSession:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def execute(self, stmt: Any, params: Any = None) -> Any:
+        """Execute a SQLAlchemy statement on the pinned connection."""
+        return self._conn.execute(stmt, params)
+
+    def commit(self) -> None:
+        """Defer commit to the enclosing transaction() block (no-op)."""
+
+
+class _AsyncPinnedSession:
+    """Async twin of _PinnedSession for AsyncQuerySet/TableProxy async DML.
+
+    Routes ``await session.execute()`` to the pinned AsyncConnection and turns
+    per-statement ``await session.commit()`` into a no-op so the enclosing
+    ``async with db.transaction()`` block owns commit/rollback.
+    """
+
+    def __init__(self, conn: Any) -> None:
+        self._conn = conn
+
+    def __call__(self) -> _AsyncPinnedSession:
+        return self
+
+    async def __aenter__(self) -> _AsyncPinnedSession:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+    async def execute(self, stmt: Any, params: Any = None) -> Any:
+        """Execute a SQLAlchemy statement on the pinned async connection."""
+        return await self._conn.execute(stmt, params)
+
+    async def commit(self) -> None:
+        """Defer commit to the enclosing transaction() block (no-op)."""
+
+
+class Tx:
+    """Transaction handle bound to one pinned connection.
+
+    Yielded by ``DB.transaction()``. Exposes the normal DAL surface —
+    ``tx.<table>`` (insert/bulk_insert/[pk]), ``tx(query)`` (select/update/
+    delete/count/exists) and ``tx.executesql()`` — all running on the same
+    connection and transaction. ``tx.transaction()`` opens a SAVEPOINT.
+    """
+
+    def __init__(self, conn: Any, db: DB | None = None) -> None:
+        self._conn = conn
+        self._db = db
+        self._session = _PinnedSession(conn)
+
+    @property
+    def connection(self) -> Any:
+        """The pinned SQLAlchemy Connection this transaction runs on."""
+        return self._conn
+
+    def _require_db(self) -> DB:
+        """Return the owning DB or fail loudly for a raw (DB-less) Tx."""
+        if self._db is None:
+            raise TypeError("Tx was created without a DB; only executesql() is available")
+        return self._db
+
+    def __getattr__(self, name: str) -> TableProxy:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        db = self._require_db()
+        table = db._get_table(name)
+        return TableProxy(table, self._session, db._validators.get(name, {}))
+
+    def __call__(self, query: Query) -> QuerySet:
+        """Create a QuerySet bound to this transaction's connection."""
+        db = self._require_db()
+        return QuerySet(db._extract_table(query), query, self._session)
+
+    @contextmanager
+    def transaction(self) -> Iterator[Tx]:
+        """Open a SAVEPOINT on this connection (see DB.transaction)."""
+        with self._require_db()._nested(self) as tx:
+            yield tx
 
     def executesql(
         self,
@@ -83,6 +250,58 @@ class Tx:
             result = self._conn.exec_driver_sql(query)
         # Tx.executesql never passes fields/colnames/as_ordered_dict, so
         # _shape_result's broader union collapses to this narrower type.
+        return cast(
+            "list[tuple[Any, ...]] | list[dict[str, Any]] | int | None",
+            _shape_result(result, as_dict=as_dict, return_rowcount=return_rowcount),
+        )
+
+
+class AsyncTx:
+    """Async transaction handle bound to one pinned AsyncConnection.
+
+    Yielded by ``AsyncDB.transaction()``. ``tx.<table>.insert()`` and
+    ``tx(query).select()/update()/delete()`` are awaited as on AsyncDB but
+    run on the pinned connection; ``tx.transaction()`` opens a SAVEPOINT.
+    """
+
+    def __init__(self, conn: Any, db: AsyncDB) -> None:
+        self._conn = conn
+        self._db = db
+        self._session = _AsyncPinnedSession(conn)
+
+    @property
+    def connection(self) -> Any:
+        """The pinned SQLAlchemy AsyncConnection this transaction runs on."""
+        return self._conn
+
+    def __getattr__(self, name: str) -> TableProxy:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        table = self._db._get_table(name)
+        return TableProxy(table, self._session, self._db._validators.get(name, {}), is_async=True)
+
+    def __call__(self, query: Query) -> AsyncQuerySet:
+        """Create an AsyncQuerySet bound to this transaction's connection."""
+        return AsyncQuerySet(self._db._extract_table(query), query, self._session)
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[AsyncTx]:
+        """Open a SAVEPOINT on this connection (see AsyncDB.transaction)."""
+        async with self._db._nested(self) as tx:
+            yield tx
+
+    async def executesql(
+        self,
+        query: str,
+        placeholders: list[Any] | tuple[Any, ...] | dict[str, Any] | None = None,
+        as_dict: bool = False,
+        return_rowcount: bool = False,
+    ) -> list[tuple[Any, ...]] | list[dict[str, Any]] | int | None:
+        """Execute raw SQL on the pinned async connection without committing."""
+        if placeholders is not None:
+            result = await self._conn.exec_driver_sql(query, placeholders)
+        else:
+            result = await self._conn.exec_driver_sql(query)
         return cast(
             "list[tuple[Any, ...]] | list[dict[str, Any]] | int | None",
             _shape_result(result, as_dict=as_dict, return_rowcount=return_rowcount),
@@ -117,7 +336,11 @@ class DB:
             echo=echo,
             **get_engine_kwargs(self._uri, pool_size),
         )
+        _enable_sqlite_savepoints(self._engine)
         self._session_factory = sessionmaker(bind=self._engine)
+        self._active_tx: ContextVar[Tx | None] = ContextVar(
+            f"penguin_dal_tx_{id(self)}", default=None
+        )
         self._metadata = MetaData()
         self._validators: dict[str, dict[str, list[Any]]] = {}
         self._models: dict[str, Any] = {}
@@ -162,7 +385,8 @@ class DB:
             raise AttributeError(name)
         table = self._get_table(name)
         validators = self._validators.get(name, {})
-        return TableProxy(table, self._session_factory, validators)
+        factory = _route(self)
+        return TableProxy(table, factory, validators)
 
     def __call__(self, query: Query) -> QuerySet:
         """Create a QuerySet for a query.
@@ -176,7 +400,8 @@ class DB:
             QuerySet for executing select/update/delete.
         """
         table = self._extract_table(query)
-        return QuerySet(table, query, self._session_factory)
+        factory = _route(self)
+        return QuerySet(table, query, factory)
 
     def _extract_table(self, query: Query) -> Table:
         """Extract the table from a query's clause.
@@ -188,7 +413,7 @@ class DB:
             SQLAlchemy Table referenced in the query.
         """
         if query.table is not None:
-            return query.table
+            return cast(Table, query.table)
         raise ValueError("Cannot determine table from query")
 
     def commit(self) -> None:
@@ -402,7 +627,8 @@ class DB:
                 warnings.warn(
                     "Potential SQL injection: query contains quoted string literals "
                     "in WHERE/VALUES/IN clause but no placeholders provided. "
-                    "Pass values via the placeholders parameter, or disable with check_injection=False.",
+                    "Pass values via the placeholders parameter, "
+                    "or disable with check_injection=False.",
                     DALSecurityWarning,
                     stacklevel=2,
                 )
@@ -446,24 +672,69 @@ class DB:
 
     @contextmanager
     def transaction(self) -> Iterator[Tx]:
-        """Pin one connection for a multi-statement raw-SQL unit.
+        """Run a block as one atomic transaction on a single pinned connection.
 
-        Commits on clean exit, rolls back on exception. Use for advisory
-        locks, hash-chain writes, and any raw unit whose statements must
-        share session state (a naive per-call executesql would drop that
-        state, since each call opens its own connection).
+        Usage::
+
+            with db.transaction() as tx:
+                uid = tx.users.insert(name="a")
+                tx(tx.users.id == uid).update(name="b")
+                db.audit.insert(user_id=uid)  # also bound to tx (same context)
+
+        Commits on clean exit; on any exception rolls back and re-raises
+        (never swallowed). While the block is active, ``db.<table>`` and
+        ``db(query)`` in the same thread/task are routed to the transaction
+        too, so their per-statement auto-commit is deferred to the block.
+
+        Nesting: calling ``db.transaction()`` or ``tx.transaction()`` inside
+        an active block opens a SAVEPOINT (``begin_nested``) on the same
+        connection and yields the same ``Tx``. An exception inside the nested
+        block rolls back to the savepoint only and re-raises; if the outer
+        block catches it, outer work still commits. A clean nested exit
+        releases the savepoint; its work commits or rolls back with the
+        outer transaction.
+
+        Isolation: the active transaction is tracked in a ContextVar, so
+        other threads and asyncio tasks get their own connections and never
+        see uncommitted work.
+
+        SQLite note: pysqlite's legacy transaction handling breaks SAVEPOINT;
+        DB applies SQLAlchemy's documented fix (driver autocommit off, BEGIN
+        emitted by SQLAlchemy) for sqlite URIs.
         """
-        conn = self._engine.connect()
-        try:
-            trans = conn.begin()
+        active = self._active_tx.get()
+        if active is not None:
+            with self._nested(active) as tx:
+                yield tx
+            return
+        with _tx_span("penguin_dal.transaction", self._engine.dialect.name, False):
+            conn = self._engine.connect()
             try:
-                yield Tx(conn)
+                trans = conn.begin()
+                tx = Tx(conn, self)
+                token = self._active_tx.set(tx)
+                try:
+                    yield tx
+                except BaseException:
+                    trans.rollback()
+                    raise
+                finally:
+                    self._active_tx.reset(token)
                 trans.commit()
-            except Exception:
-                trans.rollback()
+            finally:
+                conn.close()
+
+    @contextmanager
+    def _nested(self, parent: Tx) -> Iterator[Tx]:
+        """Open a SAVEPOINT on ``parent``'s connection; roll back to it on error."""
+        with _tx_span("penguin_dal.transaction.savepoint", self._engine.dialect.name, True):
+            sp = parent.connection.begin_nested()
+            try:
+                yield parent
+            except BaseException:
+                sp.rollback()
                 raise
-        finally:
-            conn.close()
+            sp.commit()
 
     def __repr__(self) -> str:
         table_count = len(self._metadata.tables)
@@ -514,8 +785,7 @@ class AsyncDB:
         echo: bool = False,
         migrate: bool = False,
     ) -> None:
-        from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-        from sqlalchemy.orm import sessionmaker as sync_sessionmaker
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
         self._uri = ensure_async_uri(uri)
         self._engine = create_async_engine(
@@ -523,10 +793,14 @@ class AsyncDB:
             echo=echo,
             **get_engine_kwargs(self._uri, pool_size),
         )
-        self._session_factory = sync_sessionmaker(
+        _enable_sqlite_savepoints(self._engine.sync_engine)
+        self._session_factory = async_sessionmaker(
             bind=self._engine,
             class_=AsyncSession,
             expire_on_commit=False,
+        )
+        self._active_tx: ContextVar[AsyncTx | None] = ContextVar(
+            f"penguin_dal_atx_{id(self)}", default=None
         )
         self._metadata = MetaData()
         self._validators: dict[str, dict[str, list[Any]]] = {}
@@ -569,7 +843,8 @@ class AsyncDB:
             raise AttributeError(name)
         table = self._get_table(name)
         validators = self._validators.get(name, {})
-        return TableProxy(table, self._session_factory, validators, is_async=True)
+        factory = _route(self)
+        return TableProxy(table, factory, validators, is_async=True)
 
     def __call__(self, query: Query) -> AsyncQuerySet:
         """Create an AsyncQuerySet for a query.
@@ -577,11 +852,12 @@ class AsyncDB:
         Usage: await db(db.users.active == True).select()
         """
         table = self._extract_table(query)
-        return AsyncQuerySet(table, query, self._session_factory)
+        factory = _route(self)
+        return AsyncQuerySet(table, query, factory)
 
     def _extract_table(self, query: Query) -> Table:
         if query.table is not None:
-            return query.table
+            return cast(Table, query.table)
         raise ValueError("Cannot determine table from query")
 
     async def commit(self) -> None:
@@ -762,8 +1038,8 @@ class AsyncDB:
                     return_rowcount=True
                 )
         """
-        from collections import OrderedDict
         import warnings
+        from collections import OrderedDict
 
         from penguin_dal.exceptions import DALSecurityWarning
         from penguin_dal.query import Row, Rows
@@ -780,7 +1056,8 @@ class AsyncDB:
                 warnings.warn(
                     "Potential SQL injection: query contains quoted string literals "
                     "in WHERE/VALUES/IN clause but no placeholders provided. "
-                    "Pass values via the placeholders parameter, or disable with check_injection=False.",
+                    "Pass values via the placeholders parameter, "
+                    "or disable with check_injection=False.",
                     DALSecurityWarning,
                     stacklevel=2,
                 )
@@ -841,6 +1118,51 @@ class AsyncDB:
         # Pattern: case-insensitive WHERE/VALUES/IN followed by quoted content
         pattern = r"(?i)\b(WHERE|VALUES|IN)\s+[^;]+'[^']*'"
         return bool(re.search(pattern, query))
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[AsyncTx]:
+        """Async twin of DB.transaction(): one pinned connection, atomic block.
+
+        ``async with db.transaction() as tx:`` commits on clean exit, rolls
+        back and re-raises on any exception, and routes ``tx.<table>``,
+        ``tx(query)``, ``db.<table>`` and ``db(query)`` (same task) onto the
+        pinned connection. Nested calls open a SAVEPOINT with the same
+        semantics as the sync API. Concurrent tasks are isolated via a
+        ContextVar — each gets its own connection.
+        """
+        active = self._active_tx.get()
+        if active is not None:
+            async with self._nested(active) as tx:
+                yield tx
+            return
+        with _tx_span("penguin_dal.transaction", self._engine.dialect.name, False):
+            conn = await self._engine.connect()
+            try:
+                trans = await conn.begin()
+                tx = AsyncTx(conn, self)
+                token = self._active_tx.set(tx)
+                try:
+                    yield tx
+                except BaseException:
+                    await trans.rollback()
+                    raise
+                finally:
+                    self._active_tx.reset(token)
+                await trans.commit()
+            finally:
+                await conn.close()
+
+    @asynccontextmanager
+    async def _nested(self, parent: AsyncTx) -> AsyncIterator[AsyncTx]:
+        """Open a SAVEPOINT on ``parent``'s connection; roll back to it on error."""
+        with _tx_span("penguin_dal.transaction.savepoint", self._engine.dialect.name, True):
+            sp = await parent.connection.begin_nested()
+            try:
+                yield parent
+            except BaseException:
+                await sp.rollback()
+                raise
+            await sp.commit()
 
     def __repr__(self) -> str:
         table_count = len(self._metadata.tables)
