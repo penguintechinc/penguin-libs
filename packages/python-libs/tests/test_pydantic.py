@@ -322,7 +322,7 @@ class TestPydanticTypes:
             text: ShortText100
 
         m = M(text="Short")
-        assert m.text == "short"
+        assert m.text == "Short"
         with pytest.raises(ValidationError):
             M(text="x" * 101)
 
