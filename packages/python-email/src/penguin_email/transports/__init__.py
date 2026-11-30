@@ -32,7 +32,7 @@ class EmailTransport(Protocol):
     transport_name: str
     """Human-readable name used in :class:`SendResult.transport_used`."""
 
-    def send(self, message: "EmailMessage") -> SendResult:
+    def send(self, message: EmailMessage) -> SendResult:
         """Send *message* and return a :class:`SendResult`."""
         ...
 

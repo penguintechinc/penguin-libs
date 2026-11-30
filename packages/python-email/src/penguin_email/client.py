@@ -39,13 +39,9 @@ class EmailClient:
         fallback_on_error: bool = False,
     ) -> None:
         if not isinstance(transport, EmailTransport):
-            raise TypeError(
-                f"{transport!r} does not implement the EmailTransport protocol"
-            )
+            raise TypeError(f"{transport!r} does not implement the EmailTransport protocol")
         if fallback is not None and not isinstance(fallback, EmailTransport):
-            raise TypeError(
-                f"{fallback!r} does not implement the EmailTransport protocol"
-            )
+            raise TypeError(f"{fallback!r} does not implement the EmailTransport protocol")
         self._transport = transport
         self._fallback = fallback
         self._fallback_on_error = fallback_on_error
@@ -108,14 +104,10 @@ class EmailClient:
             return
 
         if message.template_name:
-            html = self._renderer.render_builtin(
-                message.template_name, **message.template_kwargs
-            )
+            html = self._renderer.render_builtin(message.template_name, **message.template_kwargs)
             message._html_body = html  # noqa: SLF001
         elif message.template_path:
-            html = self._renderer.render_file(
-                message.template_path, **message.template_kwargs
-            )
+            html = self._renderer.render_file(message.template_path, **message.template_kwargs)
             message._html_body = html  # noqa: SLF001
         elif message.form_data is not None:
             html = self._renderer.render_builtin(

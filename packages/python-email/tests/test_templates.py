@@ -1,7 +1,5 @@
 """Tests for Jinja2 template rendering."""
 
-import textwrap
-
 import pytest
 from jinja2 import UndefinedError
 

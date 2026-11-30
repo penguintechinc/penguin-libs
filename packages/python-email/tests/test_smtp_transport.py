@@ -1,6 +1,5 @@
 """Tests for SmtpTransport."""
 
-import smtplib
 from unittest.mock import ANY, MagicMock, patch
 
 import pytest
@@ -180,13 +179,7 @@ class TestSmtpTransport:
 
     def test_send_with_regular_attachment_uses_mixed_multipart(self) -> None:
         transport = SmtpTransport(host="smtp.example.com", mode=SmtpMode.STARTTLS)
-        msg = (
-            EmailMessage()
-            .from_addr("s@x.com")
-            .to("r@x.com")
-            .subject("S")
-            .html("<p>attached</p>")
-        )
+        msg = EmailMessage().from_addr("s@x.com").to("r@x.com").subject("S").html("<p>attached</p>")
         msg.attach_bytes(b"%PDF-1.4 ...", "report.pdf", "application/pdf")
         msg.build()
         mock_conn = MagicMock()
@@ -245,9 +238,7 @@ class TestSmtpTlsVerification:
         import ssl
 
         custom = ssl.create_default_context()
-        transport = SmtpTransport(
-            host="smtp.example.com", mode=SmtpMode.SSL, ssl_context=custom
-        )
+        transport = SmtpTransport(host="smtp.example.com", mode=SmtpMode.SSL, ssl_context=custom)
         with patch("smtplib.SMTP_SSL", return_value=self._mock_conn()) as mock_ssl:
             transport.send(_make_message())
         assert mock_ssl.call_args.kwargs["context"] is custom
