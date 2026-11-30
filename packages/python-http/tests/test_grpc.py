@@ -3,7 +3,7 @@
 import signal
 import time
 import uuid
-from unittest.mock import MagicMock, Mock, call, patch
+from unittest.mock import MagicMock, patch
 
 import grpc
 import jwt
@@ -737,7 +737,7 @@ class TestAuditInterceptor:
         handler_call_details.method = "/service/Method"
         handler_call_details.invocation_metadata = [("x-correlation-id", "corr-123")]
 
-        with patch("penguin_http.grpc.interceptors.logger") as mock_logger:
+        with patch("penguin_http.grpc.interceptors.logger"):
             result = interceptor.intercept_service(continuation, handler_call_details)
             # Execute the wrapped handler
             if result and result.unary_unary:
@@ -806,7 +806,7 @@ class TestCorrelationInterceptor:
         handler_call_details.method = "/service/Method"
         handler_call_details.invocation_metadata = []
 
-        with patch("penguin_http.grpc.interceptors.logger") as mock_logger:
+        with patch("penguin_http.grpc.interceptors.logger"):
             interceptor.intercept_service(continuation, handler_call_details)
             # Check that a UUID was generated (logged)
             continuation.assert_called_once()
