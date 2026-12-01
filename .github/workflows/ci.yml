@@ -252,9 +252,9 @@ jobs:
       - name: Security - bandit
         if: ${{ needs.changes.outputs.rel_pkg == '' || needs.changes.outputs.rel_pkg == 'python-utils' }}
         run: cd packages/python-utils && bandit -r src/ -c pyproject.toml
-      - name: Security - pip-audit
+      - name: Security - pip-audit --cache-dir "${{ runner.temp }}/pip-audit-cache"
         if: ${{ needs.changes.outputs.rel_pkg == '' || needs.changes.outputs.rel_pkg == 'python-utils' }}
-        run: cd packages/python-utils && pip-audit --ignore-vuln CVE-2026-3219
+        run: cd packages/python-utils && pip-audit --cache-dir "${{ runner.temp }}/pip-audit-cache" --ignore-vuln CVE-2026-3219
       - name: Type check - mypy --strict
         run: |
           set -euo pipefail
@@ -300,9 +300,9 @@ jobs:
       - name: Security - bandit
         if: ${{ needs.changes.outputs.rel_pkg == '' || needs.changes.outputs.rel_pkg == 'python-utils' }}
         run: cd packages/python-utils && bandit -r src/ -c pyproject.toml
-      - name: Security - pip-audit
+      - name: Security - pip-audit --cache-dir "${{ runner.temp }}/pip-audit-cache"
         if: ${{ needs.changes.outputs.rel_pkg == '' || needs.changes.outputs.rel_pkg == 'python-utils' }}
-        run: cd packages/python-utils && pip-audit --ignore-vuln CVE-2026-3219
+        run: cd packages/python-utils && pip-audit --cache-dir "${{ runner.temp }}/pip-audit-cache" --ignore-vuln CVE-2026-3219
       # Coverage threshold (--cov-fail-under=90) comes from pyproject addopts, so
       # this step fails the job on a coverage regression as well as a test failure.
       - name: Test (unit, with coverage gate)
@@ -339,8 +339,8 @@ jobs:
         run: cd packages/python-aaa && mypy src/
       - name: Security - bandit
         run: cd packages/python-aaa && bandit -r src/ -c pyproject.toml
-      - name: Security - pip-audit
-        run: cd packages/python-aaa && pip-audit --ignore-vuln CVE-2026-3219
+      - name: Security - pip-audit --cache-dir "${{ runner.temp }}/pip-audit-cache"
+        run: cd packages/python-aaa && pip-audit --cache-dir "${{ runner.temp }}/pip-audit-cache" --ignore-vuln CVE-2026-3219
       - name: Test
         run: cd packages/python-aaa && pytest tests/ -v --tb=short --cov=penguin_aaa
 
@@ -685,8 +685,8 @@ jobs:
         run: cd packages/python-rpc && mypy src/
       - name: Security - bandit
         run: cd packages/python-rpc && bandit -r src/ -c pyproject.toml
-      - name: Security - pip-audit
-        run: cd packages/python-rpc && pip install pip-audit && pip-audit
+      - name: Security - pip-audit --cache-dir "${{ runner.temp }}/pip-audit-cache"
+        run: cd packages/python-rpc && pip install pip-audit && pip-audit --cache-dir "${{ runner.temp }}/pip-audit-cache"
       - name: Test
         run: cd packages/python-rpc && pytest tests/ -v --tb=short --cov=penguin_rpc
 
