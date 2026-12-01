@@ -11,8 +11,6 @@ bursts are unacceptable.
 
 from __future__ import annotations
 
-import time
-
 from ..algorithms import RateLimitResult
 from ..storage import RateLimitStorage
 
@@ -43,17 +41,9 @@ class FixedWindow:
         The counter is incremented *before* the limit check so that concurrent
         requests at the boundary are handled correctly.
         """
-        try:
-            count = self._storage.increment(key, self._window)
-        except Exception:
-            # Storage unavailable — caller decides whether to fail open/closed
-            return RateLimitResult(
-                allowed=True,
-                limit=self._limit,
-                remaining=self._limit,
-                reset_after=self._window,
-                current_count=0,
-            )
+        # Storage errors propagate: the middleware applies config.fail_open,
+        # so a down backend is never silently treated as 'allowed'.
+        count = self._storage.increment(key, self._window)
 
         allowed = count <= self._limit
         remaining = max(0, self._limit - count)
