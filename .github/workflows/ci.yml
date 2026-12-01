@@ -14,6 +14,7 @@ jobs:
     name: Detect changed packages
     runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
     outputs:
+      rel_pkg: ${{ steps.scope.outputs.rel_pkg }}
       build_react: ${{ steps.scope.outputs.build_react }}
       build_react_aaa: ${{ steps.scope.outputs.build_react_aaa }}
       build_python: ${{ steps.scope.outputs.build_python }}
@@ -54,6 +55,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -62,6 +64,12 @@ jobs:
           run_all=false
           changed_pkgs=""
           push_pkg=""
+          rel_pkg=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            case "$BASE_REF" in
+              release/*) rel_pkg="$(printf '%s' "$BASE_REF" | cut -d/ -f2)" ;;
+            esac
+          fi
           if [ "$EVENT_NAME" = "pull_request" ]; then
             changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
             if [ -z "$changed" ]; then echo "::error::empty diff on pull_request"; exit 1; fi
@@ -125,9 +133,22 @@ jobs:
             esac
             # skip packages absent on this line (no vacuous job, no missing-dir failure)
             present=""; for p in $pkgs; do if [ -d "packages/$p" ]; then present="$present $p"; fi; done; pkgs="$present"
+            present=""; for p in $pkgs; do if [ -d "packages/$p" ]; then present="$present $p"; fi; done; pkgs="$present"
             hit=false
             if [ -z "${pkgs// /}" ]; then
               hit=false
+            elif [ -n "$rel_pkg" ]; then
+              if [ "$run_all" = true ]; then
+                for p in $pkgs; do
+                  if [ "$p" = "$rel_pkg" ]; then hit=true; fi
+                done
+              else
+                for p in $pkgs; do
+                  if [ "$p" = "$rel_pkg" ]; then
+                    case " $changed_pkgs " in *" $p "*) hit=true ;; esac
+                  fi
+                done
+              fi
             elif [ "$run_all" = true ]; then
               hit=true
             elif [ "$EVENT_NAME" = "pull_request" ]; then
@@ -145,12 +166,14 @@ jobs:
           done
           lint_pkgs=""
           for p in $(cd packages && ls -d python-*); do
-            if [ "$run_all" = true ]; then lint_pkgs="$lint_pkgs $p"
+            if [ -n "$rel_pkg" ]; then [ "$p" = "$rel_pkg" ] && lint_pkgs="$lint_pkgs $p"
+            elif [ "$run_all" = true ]; then lint_pkgs="$lint_pkgs $p"
             elif [ "$EVENT_NAME" = "pull_request" ]; then case " $changed_pkgs " in *" $p "*) lint_pkgs="$lint_pkgs $p" ;; esac
             elif [ "$p" = "$push_pkg" ]; then lint_pkgs="$lint_pkgs $p"; fi
           done
           echo "python_lint_pkgs=$lint_pkgs" >> "$GITHUB_OUTPUT"
           echo "ruff scope:$lint_pkgs"
+          echo "rel_pkg=$rel_pkg" >> "$GITHUB_OUTPUT"
           echo "scoped: $expected of 29 jobs expected (run_all=$run_all)"
 
   build-react:
@@ -238,29 +261,37 @@ jobs:
           pip install -e "packages/python-security"
           pip install -e "packages/python-http"
           pip install -e "packages/python-libs[all,dev]"
-      - run: pytest packages/python-libs/tests -v
+      - if: ${{ needs.changes.outputs.rel_pkg == '' || needs.changes.outputs.rel_pkg == 'python-libs' }}
+        run: pytest packages/python-libs/tests -v
       - run: pip install -e "packages/python-licensing[dev]"
-      - run: pytest packages/python-licensing/tests -v
-      - run: cd packages/python-secrets && pip install -e ".[dev]" && pytest tests -v
+      - if: ${{ needs.changes.outputs.rel_pkg == '' || needs.changes.outputs.rel_pkg == 'python-licensing' }}
+        run: pytest packages/python-licensing/tests -v
+      - if: ${{ needs.changes.outputs.rel_pkg == '' || needs.changes.outputs.rel_pkg == 'python-secrets' }}
+        run: cd packages/python-secrets && pip install -e ".[dev]" && pytest tests -v
       - name: Lint - python-utils
+        if: ${{ needs.changes.outputs.rel_pkg == '' || needs.changes.outputs.rel_pkg == 'python-utils' }}
         run: cd packages/python-utils && ruff check src/ tests/
       - name: Security - bandit
+        if: ${{ needs.changes.outputs.rel_pkg == '' || needs.changes.outputs.rel_pkg == 'python-utils' }}
         run: cd packages/python-utils && bandit -r src/ -c pyproject.toml
       - name: Security - pip-audit
+        if: ${{ needs.changes.outputs.rel_pkg == '' || needs.changes.outputs.rel_pkg == 'python-utils' }}
         run: cd packages/python-utils && pip-audit --ignore-vuln CVE-2026-3219
       - name: Type check - mypy --strict
         run: |
           set -euo pipefail
           pip install mypy==1.16.1
           n=0
+          REL_PKG="${{ needs.changes.outputs.rel_pkg }}"
           for p in python-libs python-licensing python-secrets python-utils; do
+            [ -z "$REL_PKG" ] || [ "$p" = "$REL_PKG" ] || continue
             [ -d "packages/$p" ] || continue
             pip install -e "packages/$p[dev]"
             (cd "packages/$p" && mypy --strict src/)
             n=$((n + 1))
           done
           echo "mypy --strict checked $n packages"
-          [ "$n" -ge 1 ]
+          [ -n "$REL_PKG" ] || [ "$n" -ge 1 ]
 
   build-python-aaa:
     name: Build & Test Python AAA
@@ -815,24 +846,30 @@ jobs:
           set -euo pipefail
           pip install mypy==1.16.1
           n=0
+          REL_PKG="${{ needs.changes.outputs.rel_pkg }}"
           for p in python-crypto python-security python-http; do
+            [ -z "$REL_PKG" ] || [ "$p" = "$REL_PKG" ] || continue
             [ -d "packages/$p" ] || continue
             pip install -e "packages/$p[dev]"
             (cd "packages/$p" && mypy --strict src/)
             n=$((n + 1))
           done
           echo "mypy --strict checked $n packages"
-          [ "$n" -ge 1 ]
+          [ -n "$REL_PKG" ] || [ "$n" -ge 1 ]
       - name: Lint
         run: |
-          cd packages/python-crypto && ruff check src/
-          cd ../python-security && ruff check src/
-          cd ../python-http && ruff check src/
+          REL_PKG="${{ needs.changes.outputs.rel_pkg }}"
+          for p in python-crypto python-security python-http; do
+            [ -z "$REL_PKG" ] || [ "$p" = "$REL_PKG" ] || continue
+            (cd "packages/$p" && ruff check src/)
+          done
       - name: Security - bandit
         run: |
-          cd packages/python-crypto && bandit -r src/ -ll
-          cd ../python-security && bandit -r src/ -ll
-          cd ../python-http && bandit -r src/ -ll
+          REL_PKG="${{ needs.changes.outputs.rel_pkg }}"
+          for p in python-crypto python-security python-http; do
+            [ -z "$REL_PKG" ] || [ "$p" = "$REL_PKG" ] || continue
+            (cd "packages/$p" && bandit -r src/ -ll)
+          done
       - name: Test transition library import
         run: python3 -c "import penguin_libs; from penguin_libs.validation import IsEmail; print('Transition import OK')"
 
