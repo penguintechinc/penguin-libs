@@ -1,10 +1,8 @@
 """Test define_table() method for DB and AsyncDB."""
 
 import pytest
-from sqlalchemy import MetaData, create_engine, text
-from sqlalchemy.orm import sessionmaker
 
-from penguin_dal import DB, AsyncDB, DAL, Field
+from penguin_dal import DAL, DB, AsyncDB, Field
 
 
 @pytest.fixture
@@ -30,7 +28,7 @@ class TestDefineTableSync:
     def test_define_table_basic(self, sync_db):
         """Test basic define_table creates a table."""
         # Define a simple table
-        table_proxy = sync_db.define_table(
+        sync_db.define_table(
             "users",
             Field("name", "string", length=128),
             Field("email", "string", length=255, notnull=True, unique=True),
@@ -65,7 +63,7 @@ class TestDefineTableSync:
         )
 
         table = sync_db.metadata.tables["articles"]
-        id_col = table.columns["id"]
+        table.columns["id"]
         # Should have only one id column
         id_cols = [col for col in table.columns.values() if col.primary_key]
         assert len(id_cols) == 1
@@ -110,9 +108,7 @@ class TestDefineTableSync:
         # Insert
         table = sync_db.metadata.tables["users"]
         with sync_db._session_factory() as session:
-            session.execute(
-                table.insert().values(name="Alice", email="alice@example.com")
-            )
+            session.execute(table.insert().values(name="Alice", email="alice@example.com"))
             session.commit()
 
         # Select using PyDAL-style syntax
@@ -142,7 +138,7 @@ class TestDefineTableAsync:
     async def test_define_table_basic_async(self, async_db):
         """Test basic define_table creates a table (async)."""
         # Define a simple table
-        table_proxy = await async_db.define_table(
+        await async_db.define_table(
             "users",
             Field("name", "string", length=128),
             Field("email", "string", length=255, notnull=True, unique=True),
@@ -179,7 +175,7 @@ class TestDefineTableAsync:
         )
 
         table = async_db.metadata.tables["articles"]
-        id_col = table.columns["id"]
+        table.columns["id"]
         # Should have only one id column
         id_cols = [col for col in table.columns.values() if col.primary_key]
         assert len(id_cols) == 1
@@ -213,12 +209,9 @@ class TestDefineTableAsync:
 
         # Insert
         table = async_db.metadata.tables["users"]
-        from sqlalchemy.ext.asyncio import AsyncSession
 
         async with async_db._session_factory() as session:
-            await session.execute(
-                table.insert().values(name="Alice", email="alice@example.com")
-            )
+            await session.execute(table.insert().values(name="Alice", email="alice@example.com"))
             await session.commit()
 
         # Select using PyDAL-style syntax

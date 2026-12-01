@@ -1,4 +1,5 @@
 """Memcache cache backend for penguin-dal."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -26,9 +27,7 @@ class MemcacheCache:
         try:
             from pymemcache.client.pool import ObjectPooledClient
         except ImportError as e:
-            raise ImportError(
-                "Install pymemcache: pip install penguin-dal[memcache]"
-            ) from e
+            raise ImportError("Install pymemcache: pip install penguin-dal[memcache]") from e
 
         self.config = config
         # Parse servers list and create pool
@@ -99,9 +98,7 @@ class MemcacheCache:
 
         return result
 
-    def set_many(
-        self, mapping: dict[str, bytes], ttl: int | None = None
-    ) -> None:
+    def set_many(self, mapping: dict[str, bytes], ttl: int | None = None) -> None:
         """Set multiple key-value pairs."""
         if not mapping:
             return

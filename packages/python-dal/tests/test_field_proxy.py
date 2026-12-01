@@ -30,11 +30,11 @@ class TestFieldProxy:
         assert isinstance(q, Query)
 
     def test_eq_none(self, db):
-        q = db.users.name == None
+        q = db.users.name == None  # noqa: E711 -- DAL field operator builds SQL IS NULL
         assert isinstance(q, Query)
 
     def test_ne_none(self, db):
-        q = db.users.name != None
+        q = db.users.name != None  # noqa: E711 -- DAL field operator builds SQL IS NULL
         assert isinstance(q, Query)
 
     def test_like(self, db):
