@@ -47,9 +47,7 @@ class TestParseURI:
         assert result.params["credentials_path"] == "/keys/gcp.json"
 
     def test_azure_kv(self) -> None:
-        result = parse_uri(
-            "azure-kv://my-vault-name?tenant_id=xxx&client_id=yyy&client_secret=zzz"
-        )
+        result = parse_uri("azure-kv://my-vault-name?tenant_id=xxx&client_id=yyy&client_secret=zzz")
         assert result.scheme == "azure-kv"
         assert result.host == "my-vault-name"
         assert result.params["tenant_id"] == "xxx"
@@ -191,8 +189,17 @@ class TestSupportedSchemes:
 
     def test_contains_all_backends(self) -> None:
         expected = {
-            "vault", "infisical", "cyberark", "aws-sm", "gcp-sm",
-            "azure-kv", "oci-vault", "k8s", "1password", "passbolt", "doppler",
+            "vault",
+            "infisical",
+            "cyberark",
+            "aws-sm",
+            "gcp-sm",
+            "azure-kv",
+            "oci-vault",
+            "k8s",
+            "1password",
+            "passbolt",
+            "doppler",
         }
         assert SUPPORTED_SCHEMES == expected
 

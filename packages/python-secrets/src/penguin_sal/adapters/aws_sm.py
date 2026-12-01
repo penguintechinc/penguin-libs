@@ -63,11 +63,9 @@ class AWSSecretsManagerAdapter(BaseAdapter):
         try:
             self._client.list_secrets(MaxResults=1)
         except self._get_client_error() as e:
-            error_code = getattr(e, "response", {}).get("Error", {}).get("Code", "")  # type: ignore[union-attr]
+            error_code = getattr(e, "response", {}).get("Error", {}).get("Code", "")
             if error_code in ("InvalidSignatureException", "UnrecognizedClientException"):
-                raise AuthenticationError(
-                    f"Invalid AWS credentials: {e}"
-                ) from e
+                raise AuthenticationError(f"Invalid AWS credentials: {e}") from e
             raise ConnectionError(f"AWS Secrets Manager unreachable: {e}") from e
         except Exception as e:
             raise ConnectionError(f"Authentication check failed: {e}") from e
@@ -108,7 +106,7 @@ class AWSSecretsManagerAdapter(BaseAdapter):
                 },
             )
         except self._get_client_error() as e:
-            error_code = getattr(e, "response", {}).get("Error", {}).get("Code", "")  # type: ignore[union-attr]
+            error_code = getattr(e, "response", {}).get("Error", {}).get("Code", "")
             if error_code == "ResourceNotFoundException":
                 raise SecretNotFoundError(key, backend="aws-sm") from e
             raise BackendError(
@@ -153,15 +151,14 @@ class AWSSecretsManagerAdapter(BaseAdapter):
                 },
             )
         except self._get_client_error() as e:
-            error_code = getattr(e, "response", {}).get("Error", {}).get("Code", "")  # type: ignore[union-attr]
+            error_code = getattr(e, "response", {}).get("Error", {}).get("Code", "")
             if error_code == "ResourceNotFoundException":
                 try:
                     response = self._client.create_secret(
                         Name=key,
                         SecretString=secret_value if isinstance(secret_value, str) else None,
                         SecretBinary=secret_value if isinstance(secret_value, bytes) else None,
-                        Description=metadata.get("description", "")
-                        if metadata else "",
+                        Description=metadata.get("description", "") if metadata else "",
                     )
                     return Secret(
                         key=key,
@@ -203,7 +200,7 @@ class AWSSecretsManagerAdapter(BaseAdapter):
             )
             return True
         except self._get_client_error() as e:
-            error_code = getattr(e, "response", {}).get("Error", {}).get("Code", "")  # type: ignore[union-attr]
+            error_code = getattr(e, "response", {}).get("Error", {}).get("Code", "")
             if error_code == "ResourceNotFoundException":
                 return False
             raise BackendError(
@@ -297,7 +294,9 @@ class AWSSecretsManagerAdapter(BaseAdapter):
     def _get_client_error(self) -> type[BaseException]:
         """Get the botocore ClientError exception type."""
         try:
-            import botocore.exceptions  # type: ignore[import-not-found]
-            return botocore.exceptions.ClientError  # type: ignore[attr-defined,return-value]
+            import botocore.exceptions
+
+            client_error: type[BaseException] = botocore.exceptions.ClientError
+            return client_error
         except ImportError:
-            return Exception  # type: ignore[return-value]
+            return Exception

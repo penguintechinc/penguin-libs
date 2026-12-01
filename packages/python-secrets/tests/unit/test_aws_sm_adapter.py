@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -24,6 +22,7 @@ def _make_client_error(code: str, message: str) -> BaseException:
     response = {"Error": {"Code": code, "Message": message}}
     try:
         import botocore.exceptions  # type: ignore[import-not-found]
+
         return botocore.exceptions.ClientError(response, "TestOperation")  # type: ignore[arg-type]
     except ImportError:
         err = Exception(message)
@@ -65,6 +64,7 @@ class TestInitConnection:
         adapter = AWSSecretsManagerAdapter(config)
 
         import sys
+
         boto3_backup = sys.modules.pop("boto3", None)
         try:
             with patch.dict(sys.modules, {"boto3": None}):
@@ -75,9 +75,7 @@ class TestInitConnection:
                 sys.modules["boto3"] = boto3_backup
 
     def test_uses_config_host_as_endpoint_url(self) -> None:
-        config = ConnectionConfig(
-            scheme="aws-sm", host="http://localhost:4566"
-        )
+        config = ConnectionConfig(scheme="aws-sm", host="http://localhost:4566")
         adapter = AWSSecretsManagerAdapter(config)
 
         mock_client = MagicMock()
@@ -112,7 +110,7 @@ class TestInitConnection:
             host="localhost",
             username="AKIAIOSFODNN7EXAMPLE",
         )
-        adapter = AWSSecretsManagerAdapter(config)
+        AWSSecretsManagerAdapter(config)
         assert config.username == "AKIAIOSFODNN7EXAMPLE"
 
     def test_uses_password_as_secret_access_key(self) -> None:
@@ -121,7 +119,7 @@ class TestInitConnection:
             host="localhost",
             password="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
         )
-        adapter = AWSSecretsManagerAdapter(config)
+        AWSSecretsManagerAdapter(config)
         assert config.password == "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 
     def test_sets_connected_true_on_success(self) -> None:
@@ -280,7 +278,10 @@ class TestGet:
         result = adapter.get("test-key")
 
         assert result.metadata is not None
-        assert result.metadata["arn"] == "arn:aws:secretsmanager:us-east-1:123456789012:secret:my-secret"
+        assert (
+            result.metadata["arn"]
+            == "arn:aws:secretsmanager:us-east-1:123456789012:secret:my-secret"
+        )
         assert result.metadata["version_id"] == "abc123"
 
     def test_raises_secret_not_found_error_on_missing_secret(self) -> None:
@@ -502,9 +503,7 @@ class TestList:
         mock_client = MagicMock()
         paginator = MagicMock()
         mock_client.get_paginator.return_value = paginator
-        paginator.paginate.return_value = [
-            {"SecretList": [{"Name": f"key{i}"} for i in range(10)]}
-        ]
+        paginator.paginate.return_value = [{"SecretList": [{"Name": f"key{i}"} for i in range(10)]}]
         adapter._client = mock_client
         adapter._connected = True
 

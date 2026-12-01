@@ -68,11 +68,7 @@ class AzureKeyVaultAdapter(BaseAdapter):
                 vault_url = f"https://{vault_url}"
 
             # Choose credential type based on config
-            if (
-                self.config.username
-                and self.config.password
-                and "tenant_id" in self.config.params
-            ):
+            if self.config.username and self.config.password and "tenant_id" in self.config.params:
                 # Service principal authentication
                 credential = ClientSecretCredential(
                     tenant_id=self.config.params["tenant_id"],
@@ -86,9 +82,7 @@ class AzureKeyVaultAdapter(BaseAdapter):
             self._client = SecretClient(vault_url=vault_url, credential=credential)
             self._connected = True
         except Exception as e:
-            raise ConnectionError(
-                f"Failed to initialize Azure Key Vault client: {e}"
-            ) from e
+            raise ConnectionError(f"Failed to initialize Azure Key Vault client: {e}") from e
 
     def authenticate(self) -> None:
         """Verify authentication with Azure Key Vault.
@@ -175,14 +169,13 @@ class AzureKeyVaultAdapter(BaseAdapter):
                 str_value = value.decode("utf-8")
             elif isinstance(value, dict):
                 import json
+
                 str_value = json.dumps(value)
             else:
                 str_value = str(value)
 
             # Set secret with metadata as tags
-            secret_properties = self._client.set_secret(
-                key, str_value, tags=metadata or {}
-            )
+            secret_properties = self._client.set_secret(key, str_value, tags=metadata or {})
 
             return Secret(
                 key=key,

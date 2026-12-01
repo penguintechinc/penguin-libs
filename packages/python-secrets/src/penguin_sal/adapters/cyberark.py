@@ -19,7 +19,7 @@ from penguin_sal.core.types import ConnectionConfig, Secret, SecretList
 try:
     from conjur import api as conjur_api
 except ImportError:
-    conjur_api = None  # type: ignore[assignment]
+    conjur_api = None
 
 
 class CyberArkAdapter(BaseAdapter):

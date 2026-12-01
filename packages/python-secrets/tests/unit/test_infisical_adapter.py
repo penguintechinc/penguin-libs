@@ -11,15 +11,15 @@ import pytest
 # Mock infisicalsdk before importing the adapter
 sys.modules["infisicalsdk"] = MagicMock()
 
-from penguin_sal.adapters.infisical import InfisicalAdapter
-from penguin_sal.core.exceptions import (
+from penguin_sal.adapters.infisical import InfisicalAdapter  # noqa: E402
+from penguin_sal.core.exceptions import (  # noqa: E402
     AdapterNotInstalledError,
     AuthenticationError,
     BackendError,
     ConnectionError,
     SecretNotFoundError,
 )
-from penguin_sal.core.types import ConnectionConfig, Secret, SecretList
+from penguin_sal.core.types import ConnectionConfig, Secret, SecretList  # noqa: E402
 
 
 class TestInfisicalAdapterInit:
@@ -63,9 +63,7 @@ class TestInfisicalAdapterConnection:
         adapter = InfisicalAdapter(config)
         adapter._init_connection()
 
-        mock_client_class.assert_called_once_with(
-            site_url="https://infisical.example.com"
-        )
+        mock_client_class.assert_called_once_with(site_url="https://infisical.example.com")
         assert adapter._client is mock_client
         assert adapter._connected is True
 
@@ -83,9 +81,7 @@ class TestInfisicalAdapterConnection:
         adapter = InfisicalAdapter(config)
         adapter._init_connection()
 
-        mock_client_class.assert_called_once_with(
-            site_url="https://infisical.example.com:8080"
-        )
+        mock_client_class.assert_called_once_with(site_url="https://infisical.example.com:8080")
 
     @patch("infisicalsdk.InfisicalClient")
     def test_init_connection_client_failure(self, mock_client_class: Mock) -> None:

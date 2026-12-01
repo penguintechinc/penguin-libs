@@ -9,25 +9,25 @@ import pytest
 
 
 # Create exception classes first
-class MockNotFound(Exception):
+class MockNotFound(Exception):  # noqa: N818 - mirrors google.api_core name
     """Mock NotFound exception."""
 
     pass
 
 
-class MockPermissionDenied(Exception):
+class MockPermissionDenied(Exception):  # noqa: N818 - mirrors google.api_core name
     """Mock PermissionDenied exception."""
 
     pass
 
 
-class MockUnauthenticated(Exception):
+class MockUnauthenticated(Exception):  # noqa: N818 - mirrors google.api_core name
     """Mock Unauthenticated exception."""
 
     pass
 
 
-class MockAlreadyExists(Exception):
+class MockAlreadyExists(Exception):  # noqa: N818 - mirrors google.api_core name
     """Mock AlreadyExists exception."""
 
     pass
@@ -59,11 +59,8 @@ sys.modules["google.api_core.exceptions"] = _mock_api_core_exceptions
 @pytest.fixture(autouse=True)
 def reset_gcp_mocks() -> None:
     """Reset GCP mocks before each test."""
-    # Save the original SecretManagerServiceClient mock
-    original_client = _mock_secretmanager.SecretManagerServiceClient
-
     # Reset all call history but keep the mock object itself
-    if hasattr(_mock_secretmanager, 'reset_mock'):
+    if hasattr(_mock_secretmanager, "reset_mock"):
         _mock_secretmanager.reset_mock()
 
     # Recreate SecretManagerServiceClient to be fresh for each test

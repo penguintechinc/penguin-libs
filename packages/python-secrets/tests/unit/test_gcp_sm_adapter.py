@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
@@ -12,7 +12,6 @@ from penguin_sal.adapters.gcp_sm import GCPSecretManagerAdapter
 from penguin_sal.core.exceptions import (
     AuthenticationError,
     AuthorizationError,
-    BackendError,
     ConnectionError,
     SecretNotFoundError,
 )
@@ -90,7 +89,9 @@ class TestInitConnection:
 
     def test_init_connection_client_error_raises_connection_error(self) -> None:
         """Client initialization errors raise ConnectionError."""
-        _mock_secretmanager.SecretManagerServiceClient.side_effect = RuntimeError("client init failed")
+        _mock_secretmanager.SecretManagerServiceClient.side_effect = RuntimeError(
+            "client init failed"
+        )
 
         config = ConnectionConfig(
             scheme="gcp-sm",
@@ -176,7 +177,7 @@ class TestGet:
         mock_response.name = "projects/my-project/secrets/db-password/versions/1"
         mock_response.create_time = MagicMock(
             isoformat=lambda: "2024-01-01T00:00:00Z",
-            astimezone=lambda tz: datetime(2024, 1, 1, tzinfo=timezone.utc),
+            astimezone=lambda tz: datetime(2024, 1, 1, tzinfo=UTC),
         )
         mock_client.access_secret_version.return_value = mock_response
 
@@ -325,9 +326,7 @@ class TestSet:
         _mock_secretmanager.SecretManagerServiceClient.return_value = mock_client
         # Make get_secret fail so create_secret will be attempted
         mock_client.get_secret.side_effect = Exception("not found")
-        mock_client.create_secret.side_effect = _mock_api_core_exceptions.PermissionDenied(
-            "denied"
-        )
+        mock_client.create_secret.side_effect = _mock_api_core_exceptions.PermissionDenied("denied")
 
         config = ConnectionConfig(
             scheme="gcp-sm",

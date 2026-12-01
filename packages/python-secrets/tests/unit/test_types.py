@@ -2,9 +2,7 @@
 
 from datetime import datetime
 
-import pytest
-
-from penguin_sal.core.types import Secret, SecretList, ConnectionConfig
+from penguin_sal.core.types import ConnectionConfig, Secret, SecretList
 
 
 class TestSecret:
@@ -57,7 +55,7 @@ class TestSecret:
 
     def test_secret_has_slots(self) -> None:
         """Secret uses slots for memory efficiency."""
-        secret = Secret(key="k", value="v")
+        Secret(key="k", value="v")
         assert hasattr(Secret, "__slots__")
 
 
@@ -117,5 +115,5 @@ class TestConnectionConfig:
 
     def test_connection_config_has_slots(self) -> None:
         """ConnectionConfig uses slots for memory efficiency."""
-        config = ConnectionConfig(scheme="vault", host="localhost")
+        ConnectionConfig(scheme="vault", host="localhost")
         assert hasattr(ConnectionConfig, "__slots__")

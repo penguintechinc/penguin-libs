@@ -115,9 +115,7 @@ class GCPSecretManagerAdapter(BaseAdapter):
             version_str = str(version) if version is not None else "latest"
             secret_version_name = f"{self._project}/secrets/{key}/versions/{version_str}"
 
-            response = self._client.access_secret_version(
-                request={"name": secret_version_name}
-            )
+            response = self._client.access_secret_version(request={"name": secret_version_name})
 
             # Parse payload
             value: str | bytes | dict[str, Any]
