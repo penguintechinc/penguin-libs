@@ -27,6 +27,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -36,8 +37,12 @@ jobs:
           all_langs="go python"
           hit=""
           run_all=false
+          rel_pkg=""
           lang_of() { for m in $pkgmap; do [ "${m%%:*}" = "$1" ] && printf '%s' "${m##*:}"; done; return 0; }
           if [ "$EVENT_NAME" = "pull_request" ]; then
+            case "$BASE_REF" in
+              release/*) rel_pkg="$(printf '%s' "$BASE_REF" | cut -d/ -f2)" ;;
+            esac
             changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
             if [ -z "$changed" ]; then echo "::error::empty diff on pull_request"; exit 1; fi
             while IFS= read -r f; do
@@ -60,7 +65,11 @@ jobs:
               *) run_all=true ;;
             esac
           fi
-          [ "$run_all" = true ] && hit="$all_langs"
+          if [ -n "$rel_pkg" ]; then
+            hit="$(lang_of "$rel_pkg")"
+          elif [ "$run_all" = true ]; then
+            hit="$all_langs"
+          fi
           langs=""; go=false
           for l in $all_langs; do
             case " $hit " in *" $l "*) langs="$langs${langs:+,}\"$l\""; [ "$l" = go ] && go=true ;; esac
