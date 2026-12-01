@@ -1,4 +1,5 @@
 """Unified factory for all penguin-dal backends."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -139,6 +140,4 @@ def create_dal(backend: str, **config: Any) -> Any:
         "valkey-streams",
         "mongodb",
     ]
-    raise ValueError(
-        f"Unknown backend: {backend!r}. Valid backends: {', '.join(valid_backends)}"
-    )
+    raise ValueError(f"Unknown backend: {backend!r}. Valid backends: {', '.join(valid_backends)}")
