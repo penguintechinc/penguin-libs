@@ -45,6 +45,11 @@ on:
       - 'go-rpc-v*'
       - 'penguin-bundle-host-v*'
       - 'penguin-spine-v*'
+      - 'rust-aaa-v*'
+      - 'rust-connectors-v*'
+      - 'rust-dal-v*'
+      - 'rust-licensing-v*'
+      - 'rust-logging-v*'
       - 'v*'
   workflow_dispatch:
     inputs:
@@ -76,6 +81,11 @@ on:
           - go-rpc
           - rust-bundle-host
           - rust-spine
+          - rust-aaa
+          - rust-connectors
+          - rust-dal
+          - rust-licensing
+          - rust-logging
           - all
 
 permissions:
@@ -949,10 +959,14 @@ jobs:
   publish-rust-rpc:
     name: Publish Rust RPC
     runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-rpc` with required reviewers and a
+    # deployment tag rule (rust-rpc-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: penguin-h3-tower, penguin-rpc.
+    environment: crates-rpc
     permissions:
       contents: read
       id-token: write
-    # v* and package=='all' deliberately excluded until first real release (Phase 5) — scaffolds must not auto-publish
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
     if: |
       github.event_name == 'workflow_dispatch' &&
       github.event.inputs.package == 'rust-rpc' ||
@@ -967,23 +981,74 @@ jobs:
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            exit 0
+          fi
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
+          git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || { echo "::error::origin/main not found"; exit 1; }
+          examined=0
+          while read -r ref; do
+            examined=$((examined + 1))
+            if git merge-base --is-ancestor "$GITHUB_SHA" "$ref"; then
+              echo "OK: $GITHUB_SHA is an ancestor of $ref (examined $examined ref(s))"
+              exit 0
+            fi
+          done < <(git for-each-ref --format='%(refname)' refs/remotes/origin/main refs/remotes/origin/release/)
+          echo "::error::tagged commit $GITHUB_SHA is not an ancestor of origin/main or origin/release/* (examined $examined ref(s))"
+          exit 1
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master (2026-06-30)
         with:
-          toolchain: 1.97.0
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "::error::penguin-h3-tower, penguin-rpc must be published from a tag ref (got $REF_TYPE '$REF_NAME')"
+            exit 1
+          fi
+          tag_version="${REF_NAME#rust-rpc-v}"
+          if [ "$tag_version" = "$REF_NAME" ]; then
+            echo "::error::tag '$REF_NAME' does not start with 'rust-rpc-v'"
+            exit 1
+          fi
+          versions="$(cargo metadata --no-deps --format-version 1 | jq -er '[.packages[] | select(.name == "penguin-h3-tower" or .name == "penguin-rpc") | .version] | unique | .[]')"
+          count="$(printf '%s\n' "$versions" | grep -c . || true)"
+          if [ "$count" != "1" ] || [ "$versions" != "$tag_version" ]; then
+            echo "::error::tag version '$tag_version' != Cargo.toml version(s) '$versions' (examined $count distinct version(s))"
+            exit 1
+          fi
+          echo "Verified penguin-h3-tower, penguin-rpc $versions matches tag $REF_NAME"
 
       - name: Authenticate with crates.io
         id: crates-auth
         uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
 
       - name: Publish penguin-h3-tower
-        run: cargo publish -p penguin-h3-tower --locked
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-h3-tower --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
 
       - name: Publish penguin-rpc
-        run: cargo publish -p penguin-rpc --locked
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-rpc --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
 
@@ -1511,3 +1576,526 @@ jobs:
             (cd "packages/$pkg" && go build ./... && go vet ./... && go test -race ./...)
             echo "::endgroup::"
           done
+
+  # ============================================
+  # Rust AAA (penguin-aaa) - crates.io
+  # ============================================
+  publish-rust-aaa:
+    name: Publish Rust AAA
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-aaa` with required reviewers and a
+    # deployment tag rule (rust-aaa-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: penguin-aaa.
+    environment: crates-aaa
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-aaa' ||
+      startsWith(github.ref, 'refs/tags/rust-aaa-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-aaa
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            exit 0
+          fi
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
+          git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || { echo "::error::origin/main not found"; exit 1; }
+          examined=0
+          while read -r ref; do
+            examined=$((examined + 1))
+            if git merge-base --is-ancestor "$GITHUB_SHA" "$ref"; then
+              echo "OK: $GITHUB_SHA is an ancestor of $ref (examined $examined ref(s))"
+              exit 0
+            fi
+          done < <(git for-each-ref --format='%(refname)' refs/remotes/origin/main refs/remotes/origin/release/)
+          echo "::error::tagged commit $GITHUB_SHA is not an ancestor of origin/main or origin/release/* (examined $examined ref(s))"
+          exit 1
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master (2026-06-30)
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "::error::penguin-aaa must be published from a tag ref (got $REF_TYPE '$REF_NAME')"
+            exit 1
+          fi
+          tag_version="${REF_NAME#rust-aaa-v}"
+          if [ "$tag_version" = "$REF_NAME" ]; then
+            echo "::error::tag '$REF_NAME' does not start with 'rust-aaa-v'"
+            exit 1
+          fi
+          versions="$(cargo metadata --no-deps --format-version 1 | jq -er '[.packages[] | select(.name == "penguin-aaa") | .version] | unique | .[]')"
+          count="$(printf '%s\n' "$versions" | grep -c . || true)"
+          if [ "$count" != "1" ] || [ "$versions" != "$tag_version" ]; then
+            echo "::error::tag version '$tag_version' != Cargo.toml version(s) '$versions' (examined $count distinct version(s))"
+            exit 1
+          fi
+          echo "Verified penguin-aaa $versions matches tag $REF_NAME"
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish penguin-aaa
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-aaa --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: penguin-aaa" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # Rust Connectors (penguin-connector-twitch, penguin-connector-discord, penguin-connector-slack, penguin-connector-youtube, penguin-connector-kick) - crates.io
+  # ============================================
+  publish-rust-connectors:
+    name: Publish Rust Connectors
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-connectors` with required reviewers and a
+    # deployment tag rule (rust-connectors-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: penguin-connector-twitch, penguin-connector-discord, penguin-connector-slack, penguin-connector-youtube, penguin-connector-kick.
+    environment: crates-connectors
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-connectors' ||
+      startsWith(github.ref, 'refs/tags/rust-connectors-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-connectors
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            exit 0
+          fi
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
+          git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || { echo "::error::origin/main not found"; exit 1; }
+          examined=0
+          while read -r ref; do
+            examined=$((examined + 1))
+            if git merge-base --is-ancestor "$GITHUB_SHA" "$ref"; then
+              echo "OK: $GITHUB_SHA is an ancestor of $ref (examined $examined ref(s))"
+              exit 0
+            fi
+          done < <(git for-each-ref --format='%(refname)' refs/remotes/origin/main refs/remotes/origin/release/)
+          echo "::error::tagged commit $GITHUB_SHA is not an ancestor of origin/main or origin/release/* (examined $examined ref(s))"
+          exit 1
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master (2026-06-30)
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "::error::penguin-connector-twitch, penguin-connector-discord, penguin-connector-slack, penguin-connector-youtube, penguin-connector-kick must be published from a tag ref (got $REF_TYPE '$REF_NAME')"
+            exit 1
+          fi
+          tag_version="${REF_NAME#rust-connectors-v}"
+          if [ "$tag_version" = "$REF_NAME" ]; then
+            echo "::error::tag '$REF_NAME' does not start with 'rust-connectors-v'"
+            exit 1
+          fi
+          versions="$(cargo metadata --no-deps --format-version 1 | jq -er '[.packages[] | select(.name == "penguin-connector-twitch" or .name == "penguin-connector-discord" or .name == "penguin-connector-slack" or .name == "penguin-connector-youtube" or .name == "penguin-connector-kick") | .version] | unique | .[]')"
+          count="$(printf '%s\n' "$versions" | grep -c . || true)"
+          if [ "$count" != "1" ] || [ "$versions" != "$tag_version" ]; then
+            echo "::error::tag version '$tag_version' != Cargo.toml version(s) '$versions' (examined $count distinct version(s))"
+            exit 1
+          fi
+          echo "Verified penguin-connector-twitch, penguin-connector-discord, penguin-connector-slack, penguin-connector-youtube, penguin-connector-kick $versions matches tag $REF_NAME"
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish penguin-connector-twitch
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-connector-twitch --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Publish penguin-connector-discord
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-connector-discord --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Publish penguin-connector-slack
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-connector-slack --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Publish penguin-connector-youtube
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-connector-youtube --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Publish penguin-connector-kick
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-connector-kick --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: penguin-connector-twitch, penguin-connector-discord, penguin-connector-slack, penguin-connector-youtube, penguin-connector-kick" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # Rust DAL (penguin-dal) - crates.io
+  # ============================================
+  publish-rust-dal:
+    name: Publish Rust DAL
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-dal` with required reviewers and a
+    # deployment tag rule (rust-dal-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: penguin-dal.
+    environment: crates-dal
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-dal' ||
+      startsWith(github.ref, 'refs/tags/rust-dal-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-dal
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            exit 0
+          fi
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
+          git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || { echo "::error::origin/main not found"; exit 1; }
+          examined=0
+          while read -r ref; do
+            examined=$((examined + 1))
+            if git merge-base --is-ancestor "$GITHUB_SHA" "$ref"; then
+              echo "OK: $GITHUB_SHA is an ancestor of $ref (examined $examined ref(s))"
+              exit 0
+            fi
+          done < <(git for-each-ref --format='%(refname)' refs/remotes/origin/main refs/remotes/origin/release/)
+          echo "::error::tagged commit $GITHUB_SHA is not an ancestor of origin/main or origin/release/* (examined $examined ref(s))"
+          exit 1
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master (2026-06-30)
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "::error::penguin-dal must be published from a tag ref (got $REF_TYPE '$REF_NAME')"
+            exit 1
+          fi
+          tag_version="${REF_NAME#rust-dal-v}"
+          if [ "$tag_version" = "$REF_NAME" ]; then
+            echo "::error::tag '$REF_NAME' does not start with 'rust-dal-v'"
+            exit 1
+          fi
+          versions="$(cargo metadata --no-deps --format-version 1 | jq -er '[.packages[] | select(.name == "penguin-dal") | .version] | unique | .[]')"
+          count="$(printf '%s\n' "$versions" | grep -c . || true)"
+          if [ "$count" != "1" ] || [ "$versions" != "$tag_version" ]; then
+            echo "::error::tag version '$tag_version' != Cargo.toml version(s) '$versions' (examined $count distinct version(s))"
+            exit 1
+          fi
+          echo "Verified penguin-dal $versions matches tag $REF_NAME"
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish penguin-dal
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-dal --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: penguin-dal" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # Rust Licensing (penguin-licensing) - crates.io
+  # ============================================
+  publish-rust-licensing:
+    name: Publish Rust Licensing
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-licensing` with required reviewers and a
+    # deployment tag rule (rust-licensing-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: penguin-licensing.
+    environment: crates-licensing
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-licensing' ||
+      startsWith(github.ref, 'refs/tags/rust-licensing-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-licensing
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            exit 0
+          fi
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
+          git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || { echo "::error::origin/main not found"; exit 1; }
+          examined=0
+          while read -r ref; do
+            examined=$((examined + 1))
+            if git merge-base --is-ancestor "$GITHUB_SHA" "$ref"; then
+              echo "OK: $GITHUB_SHA is an ancestor of $ref (examined $examined ref(s))"
+              exit 0
+            fi
+          done < <(git for-each-ref --format='%(refname)' refs/remotes/origin/main refs/remotes/origin/release/)
+          echo "::error::tagged commit $GITHUB_SHA is not an ancestor of origin/main or origin/release/* (examined $examined ref(s))"
+          exit 1
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master (2026-06-30)
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "::error::penguin-licensing must be published from a tag ref (got $REF_TYPE '$REF_NAME')"
+            exit 1
+          fi
+          tag_version="${REF_NAME#rust-licensing-v}"
+          if [ "$tag_version" = "$REF_NAME" ]; then
+            echo "::error::tag '$REF_NAME' does not start with 'rust-licensing-v'"
+            exit 1
+          fi
+          versions="$(cargo metadata --no-deps --format-version 1 | jq -er '[.packages[] | select(.name == "penguin-licensing") | .version] | unique | .[]')"
+          count="$(printf '%s\n' "$versions" | grep -c . || true)"
+          if [ "$count" != "1" ] || [ "$versions" != "$tag_version" ]; then
+            echo "::error::tag version '$tag_version' != Cargo.toml version(s) '$versions' (examined $count distinct version(s))"
+            exit 1
+          fi
+          echo "Verified penguin-licensing $versions matches tag $REF_NAME"
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish penguin-licensing
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-licensing --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: penguin-licensing" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # Rust Logging (penguin-logging) - crates.io
+  # ============================================
+  publish-rust-logging:
+    name: Publish Rust Logging
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-logging` with required reviewers and a
+    # deployment tag rule (rust-logging-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: penguin-logging.
+    environment: crates-logging
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-logging' ||
+      startsWith(github.ref, 'refs/tags/rust-logging-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-logging
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            exit 0
+          fi
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
+          git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || { echo "::error::origin/main not found"; exit 1; }
+          examined=0
+          while read -r ref; do
+            examined=$((examined + 1))
+            if git merge-base --is-ancestor "$GITHUB_SHA" "$ref"; then
+              echo "OK: $GITHUB_SHA is an ancestor of $ref (examined $examined ref(s))"
+              exit 0
+            fi
+          done < <(git for-each-ref --format='%(refname)' refs/remotes/origin/main refs/remotes/origin/release/)
+          echo "::error::tagged commit $GITHUB_SHA is not an ancestor of origin/main or origin/release/* (examined $examined ref(s))"
+          exit 1
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master (2026-06-30)
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "::error::penguin-logging must be published from a tag ref (got $REF_TYPE '$REF_NAME')"
+            exit 1
+          fi
+          tag_version="${REF_NAME#rust-logging-v}"
+          if [ "$tag_version" = "$REF_NAME" ]; then
+            echo "::error::tag '$REF_NAME' does not start with 'rust-logging-v'"
+            exit 1
+          fi
+          versions="$(cargo metadata --no-deps --format-version 1 | jq -er '[.packages[] | select(.name == "penguin-logging") | .version] | unique | .[]')"
+          count="$(printf '%s\n' "$versions" | grep -c . || true)"
+          if [ "$count" != "1" ] || [ "$versions" != "$tag_version" ]; then
+            echo "::error::tag version '$tag_version' != Cargo.toml version(s) '$versions' (examined $count distinct version(s))"
+            exit 1
+          fi
+          echo "Verified penguin-logging $versions matches tag $REF_NAME"
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish penguin-logging
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-logging --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: penguin-logging" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
