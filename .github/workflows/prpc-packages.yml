@@ -193,7 +193,7 @@ jobs:
         run: bandit -r src/ -c pyproject.toml
       - name: Python Security - pip-audit
         if: matrix.language == 'python'
-        run: pip install pip-audit && pip-audit
+        run: pip install pip-audit && pip-audit --cache-dir "${{ runner.temp }}/pip-audit-cache"
       - name: Python Test
         if: matrix.language == 'python'
         run: pytest tests/ -v --tb=short --cov=penguin_rpc
