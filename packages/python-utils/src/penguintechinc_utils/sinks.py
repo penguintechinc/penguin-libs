@@ -167,7 +167,7 @@ class CloudWatchSink:
         batch_size: int = 100,
     ) -> None:
         try:
-            import boto3  # type: ignore[import-untyped]
+            import boto3
         except ImportError as exc:
             raise ImportError(
                 "CloudWatchSink requires boto3. Install with: pip install penguin-utils[cloudwatch]"
@@ -231,7 +231,7 @@ class GCPCloudLoggingSink:
 
     def __init__(self, project_id: str, log_name: str) -> None:
         try:
-            from google.cloud import logging as gcp_logging  # type: ignore[import-untyped]
+            from google.cloud import logging as gcp_logging
         except ImportError as exc:
             raise ImportError(
                 "GCPCloudLoggingSink requires google-cloud-logging. "

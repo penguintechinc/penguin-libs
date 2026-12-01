@@ -53,6 +53,7 @@ dev = [
     # the 3.13 runner ships a patched build. Pin the fixed version so the audited
     # env is patched on every Python version rather than ignoring the finding.
     "setuptools>=83.0.0",
+    "boto3-stubs==1.44.15",
 ]
 flask = [
     "flask>=3.0",
@@ -88,6 +89,11 @@ python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
+
+[[tool.mypy.overrides]]
+# google-cloud-logging is an optional extra (gcp); absent from the dev install.
+module = "google.cloud"
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
