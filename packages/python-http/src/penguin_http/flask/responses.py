@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 try:
-    from flask import jsonify
+    from flask import Response, jsonify
 except ImportError as exc:  # pragma: no cover
     raise ImportError(
         "penguin_libs.flask requires Flask. Install with: pip install penguin-libs[flask]"
@@ -26,8 +26,8 @@ def success_response(
     data: Any = None,
     message: str = "Success",
     status_code: int = 200,
-    meta: dict | None = None,
-):
+    meta: dict[str, Any] | None = None,
+) -> tuple[Response, int]:
     """Return a standardized success JSON response.
 
     Args:
@@ -57,7 +57,7 @@ def error_response(
     message: str,
     status_code: int = 400,
     **kwargs: Any,
-):
+) -> tuple[Response, int]:
     """Return a standardized error JSON response.
 
     Args:

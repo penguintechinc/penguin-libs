@@ -155,7 +155,7 @@ class GrpcClient:
             >>>         timeout=10.0
             >>>     )
         """
-        backoff_ms = self.options.initial_backoff_ms
+        backoff_ms: float = self.options.initial_backoff_ms
         last_exception = None
 
         for attempt in range(self.options.max_retries):

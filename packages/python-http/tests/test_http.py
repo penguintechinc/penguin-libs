@@ -1,9 +1,8 @@
 """Comprehensive tests for HTTPClient and correlation utilities."""
 
-import logging
 import time
 import uuid
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import httpx
 import pytest
@@ -339,7 +338,9 @@ class TestHTTPClientDelayCalculation:
 
     def test_calculate_delay_exponential_backoff(self) -> None:
         """Test exponential backoff calculation."""
-        config = HTTPClientConfig(retry=RetryConfig(base_delay=1.0, exponential_base=2.0, jitter=False))
+        config = HTTPClientConfig(
+            retry=RetryConfig(base_delay=1.0, exponential_base=2.0, jitter=False)
+        )
         client = HTTPClient(config)
 
         # Attempt 0: 1.0 * 2^0 = 1.0
@@ -414,9 +415,7 @@ class TestHTTPClientCircuitBreaker:
 
     def test_circuit_breaker_transitions_to_half_open(self) -> None:
         """Test circuit breaker transitions from OPEN to HALF_OPEN after timeout."""
-        config = HTTPClientConfig(
-            circuit_breaker=CircuitBreakerConfig(enabled=True, timeout=0.1)
-        )
+        config = HTTPClientConfig(circuit_breaker=CircuitBreakerConfig(enabled=True, timeout=0.1))
         client = HTTPClient(config)
 
         # Set to OPEN with past timestamp
@@ -539,7 +538,9 @@ class TestHTTPClientPrepareHeaders:
         client.close()
 
     @patch("penguin_http.client.get_correlation_id")
-    def test_prepare_headers_does_not_override_correlation_id(self, mock_get_correlation_id: Mock) -> None:
+    def test_prepare_headers_does_not_override_correlation_id(
+        self, mock_get_correlation_id: Mock
+    ) -> None:
         """Test that provided correlation ID is not overridden."""
         mock_get_correlation_id.return_value = "generated-id"
         config = HTTPClientConfig()
@@ -553,7 +554,9 @@ class TestHTTPClientPrepareHeaders:
         client.close()
 
     @patch("penguin_http.client.get_correlation_id")
-    def test_prepare_headers_skips_correlation_when_none(self, mock_get_correlation_id: Mock) -> None:
+    def test_prepare_headers_skips_correlation_when_none(
+        self, mock_get_correlation_id: Mock
+    ) -> None:
         """Test that no correlation ID header is added when not available."""
         mock_get_correlation_id.return_value = None
         config = HTTPClientConfig()
@@ -591,7 +594,7 @@ class TestHTTPClientMethods:
         mock_request.return_value = mock_response
 
         client = HTTPClient()
-        result = client.post("https://api.example.com/users", json={"name": "John"})
+        client.post("https://api.example.com/users", json={"name": "John"})
 
         mock_request.assert_called_once_with(
             "POST", "https://api.example.com/users", json={"name": "John"}
@@ -606,7 +609,7 @@ class TestHTTPClientMethods:
         mock_request.return_value = mock_response
 
         client = HTTPClient()
-        result = client.put("https://api.example.com/users/1", json={"name": "Jane"})
+        client.put("https://api.example.com/users/1", json={"name": "Jane"})
 
         mock_request.assert_called_once_with(
             "PUT", "https://api.example.com/users/1", json={"name": "Jane"}
@@ -621,7 +624,7 @@ class TestHTTPClientMethods:
         mock_request.return_value = mock_response
 
         client = HTTPClient()
-        result = client.patch("https://api.example.com/users/1", json={"status": "active"})
+        client.patch("https://api.example.com/users/1", json={"status": "active"})
 
         mock_request.assert_called_once_with(
             "PATCH", "https://api.example.com/users/1", json={"status": "active"}
@@ -636,7 +639,7 @@ class TestHTTPClientMethods:
         mock_request.return_value = mock_response
 
         client = HTTPClient()
-        result = client.delete("https://api.example.com/users/1")
+        client.delete("https://api.example.com/users/1")
 
         mock_request.assert_called_once_with("DELETE", "https://api.example.com/users/1")
 
@@ -649,7 +652,7 @@ class TestHTTPClientMethods:
         mock_request.return_value = mock_response
 
         client = HTTPClient()
-        result = client.head("https://api.example.com/users")
+        client.head("https://api.example.com/users")
 
         mock_request.assert_called_once_with("HEAD", "https://api.example.com/users")
 
@@ -662,7 +665,7 @@ class TestHTTPClientMethods:
         mock_request.return_value = mock_response
 
         client = HTTPClient()
-        result = client.options("https://api.example.com/users")
+        client.options("https://api.example.com/users")
 
         mock_request.assert_called_once_with("OPTIONS", "https://api.example.com/users")
 
@@ -694,9 +697,7 @@ class TestHTTPClientRetryLogic:
     @patch("penguin_http.client.get_correlation_id", return_value=None)
     def test_retries_on_server_error(self, mock_corr: Mock) -> None:
         """Test that client retries on 5xx errors."""
-        config = HTTPClientConfig(
-            retry=RetryConfig(max_retries=2, base_delay=0.01, jitter=False)
-        )
+        config = HTTPClientConfig(retry=RetryConfig(max_retries=2, base_delay=0.01, jitter=False))
         client = HTTPClient(config)
 
         # Mock to fail twice, then succeed
@@ -721,9 +722,7 @@ class TestHTTPClientRetryLogic:
     @patch("penguin_http.client.get_correlation_id", return_value=None)
     def test_retries_on_rate_limit(self, mock_corr: Mock) -> None:
         """Test that client retries on 429 (rate limit)."""
-        config = HTTPClientConfig(
-            retry=RetryConfig(max_retries=1, base_delay=0.01, jitter=False)
-        )
+        config = HTTPClientConfig(retry=RetryConfig(max_retries=1, base_delay=0.01, jitter=False))
         client = HTTPClient(config)
 
         mock_response_success = Mock(spec=httpx.Response)
@@ -735,7 +734,7 @@ class TestHTTPClientRetryLogic:
         with patch.object(client._client, "request") as mock_request:
             mock_request.side_effect = [error, mock_response_success]
 
-            result = client._request_with_retry("GET", "https://api.example.com/test")
+            client._request_with_retry("GET", "https://api.example.com/test")
 
             assert mock_request.call_count == 2
 
@@ -763,9 +762,7 @@ class TestHTTPClientRetryLogic:
     @patch("penguin_http.client.get_correlation_id", return_value=None)
     def test_exhausts_retries_and_raises(self, mock_corr: Mock) -> None:
         """Test that exception is raised after max retries exhausted."""
-        config = HTTPClientConfig(
-            retry=RetryConfig(max_retries=2, base_delay=0.01, jitter=False)
-        )
+        config = HTTPClientConfig(retry=RetryConfig(max_retries=2, base_delay=0.01, jitter=False))
         client = HTTPClient(config)
 
         error = httpx.HTTPStatusError("500", request=Mock(), response=Mock(status_code=500))
@@ -784,9 +781,7 @@ class TestHTTPClientRetryLogic:
     @patch("penguin_http.client.get_correlation_id", return_value=None)
     def test_retries_on_connection_error(self, mock_corr: Mock) -> None:
         """Test that client retries on connection errors."""
-        config = HTTPClientConfig(
-            retry=RetryConfig(max_retries=2, base_delay=0.01, jitter=False)
-        )
+        config = HTTPClientConfig(retry=RetryConfig(max_retries=2, base_delay=0.01, jitter=False))
         client = HTTPClient(config)
 
         mock_response_success = Mock(spec=httpx.Response)
@@ -798,7 +793,7 @@ class TestHTTPClientRetryLogic:
         with patch.object(client._client, "request") as mock_request:
             mock_request.side_effect = [error, error, mock_response_success]
 
-            result = client._request_with_retry("GET", "https://api.example.com/test")
+            client._request_with_retry("GET", "https://api.example.com/test")
 
             assert mock_request.call_count == 3
 

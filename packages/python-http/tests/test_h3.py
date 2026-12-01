@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import tempfile
 import time
 from pathlib import Path
@@ -739,7 +738,6 @@ class TestH3Client:
             client._h2_client = mock_h2_client
             client._use_h3 = True
 
-            initial = client._use_h3
             await client.request("GET", "/")
 
             # Should be marked as failed

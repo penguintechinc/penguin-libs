@@ -30,6 +30,13 @@ dependencies = [
     "quart>=0.19.0",
 ]
 
+[project.optional-dependencies]
+dev = [
+    "types-grpcio==1.85.0.20261122",
+    "types-grpcio-health-checking==1.85.0.20261126",
+    "types-grpcio-reflection==1.0.0.20260508",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
@@ -47,3 +54,8 @@ select = ["E", "F", "I", "N", "W", "UP"]
 python_version = "3.13"
 warn_return_any = true
 disallow_untyped_defs = true
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["httpx_h3", "httpx_h3.*"]
+ignore_missing_imports = true
