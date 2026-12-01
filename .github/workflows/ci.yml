@@ -47,6 +47,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -55,7 +56,11 @@ jobs:
           run_all=false
           changed_pkgs=""
           push_pkg=""
+          rel_pkg=""
           if [ "$EVENT_NAME" = "pull_request" ]; then
+            case "$BASE_REF" in
+              release/*) rel_pkg="$(printf '%s' "$BASE_REF" | cut -d/ -f2)" ;;
+            esac
             changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
             if [ -z "$changed" ]; then echo "::error::empty diff on pull_request"; exit 1; fi
             while IFS= read -r f; do
@@ -112,7 +117,13 @@ jobs:
             esac
             hit=false
             if [ "$run_all" = true ]; then
-              hit=true
+              if [ -n "$rel_pkg" ] && [ -d "packages/$rel_pkg" ]; then
+                for p in $pkgs; do
+                  if [ "$p" = "$rel_pkg" ]; then hit=true; fi
+                done
+              else
+                hit=true
+              fi
             elif [ "$EVENT_NAME" = "pull_request" ]; then
               for p in $pkgs; do
                 case " $changed_pkgs " in *" $p "*) hit=true ;; esac
@@ -367,10 +378,46 @@ jobs:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
+      - name: Check pre-installed Flutter
+        id: check-flutter
+        run: |
+          set -euo pipefail
+          flutter_bin=""
+          if command -v flutter >/dev/null 2>&1; then
+            flutter_bin="$(command -v flutter)"
+          else
+            for candidate in /opt/flutter/bin/flutter /snap/bin/flutter /usr/local/flutter/bin/flutter "$HOME/flutter/bin/flutter" /home/runner/flutter/bin/flutter; do
+              if [ -x "$candidate" ]; then
+                flutter_bin="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -n "$flutter_bin" ]; then
+            bin_dir="$(dirname "$flutter_bin")"
+            root_dir="$(dirname "$bin_dir")"
+            echo "$bin_dir" >> "$GITHUB_PATH"
+            echo "FLUTTER_ROOT=$root_dir" >> "$GITHUB_ENV"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "Using pre-installed Flutter at $flutter_bin"
+            "$flutter_bin" --version
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No pre-installed Flutter found in PATH or standard directories"
+          fi
       - uses: subosito/flutter-action@1c5eb12d812966ca84680edc38353a0851c8fd56 # v2.14.0
+        if: steps.check-flutter.outputs.found != 'true'
         with:
           flutter-version: '3.44.8'  # keep in sync with .fvmrc
           channel: 'stable'
+      - name: Verify Flutter SDK
+        run: |
+          set -euo pipefail
+          if ! command -v flutter >/dev/null 2>&1; then
+            echo "::error::Flutter SDK not available (pre-installed not found and subosito/flutter-action failed — check dal2-alpha-ci egress to storage.googleapis.com / pub.dev)"
+            exit 1
+          fi
+          flutter --version
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
