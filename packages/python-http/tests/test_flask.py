@@ -1,12 +1,9 @@
 """Tests for Flask helpers: pagination, responses, and integration."""
 
-import json
-import math
-from unittest.mock import MagicMock
 from typing import Any
+from unittest.mock import MagicMock
 
-import pytest
-from flask import Flask, request
+from flask import Flask
 
 from penguin_http.flask.pagination import get_pagination_params, paginate
 from penguin_http.flask.responses import error_response, success_response
@@ -271,19 +268,20 @@ class TestPaginateWithList:
     def test_paginate_pages_calculation(self) -> None:
         """Test correct calculation of total pages."""
         test_cases = [
-            (10, 5, 2),   # 10 items, 5 per page = 2 pages
-            (11, 5, 3),   # 11 items, 5 per page = 3 pages
+            (10, 5, 2),  # 10 items, 5 per page = 2 pages
+            (11, 5, 3),  # 11 items, 5 per page = 3 pages
             (20, 10, 2),  # 20 items, 10 per page = 2 pages
             (21, 10, 3),  # 21 items, 10 per page = 3 pages
-            (100, 7, 15), # 100 items, 7 per page = 15 pages
-            (1, 10, 1),   # 1 item, 10 per page = 1 page
+            (100, 7, 15),  # 100 items, 7 per page = 15 pages
+            (1, 10, 1),  # 1 item, 10 per page = 1 page
         ]
 
         for total_items, per_page, expected_pages in test_cases:
             data = list(range(total_items))
             result = paginate(data, page=1, per_page=per_page)
-            assert result["pages"] == expected_pages, \
+            assert result["pages"] == expected_pages, (
                 f"Failed for {total_items} items, {per_page} per page"
+            )
 
 
 class TestPaginateWithQuery:
@@ -354,6 +352,7 @@ class TestPaginateListLike:
 
     def test_paginate_generator(self) -> None:
         """Test paginating a generator object."""
+
         def data_generator() -> Any:
             for i in range(1, 26):
                 yield {"id": i}
@@ -374,6 +373,7 @@ class TestPaginateListLike:
 
     def test_paginate_custom_iterable(self) -> None:
         """Test paginating a custom iterable."""
+
         class CustomIterable:
             def __init__(self, items: list[Any]) -> None:
                 self.items = items
@@ -479,8 +479,7 @@ class TestSuccessResponse:
     def test_with_custom_message(self, app_context: Flask) -> None:
         """Test success response with custom message."""
         response, status_code = success_response(
-            data={"id": 1},
-            message="User created successfully"
+            data={"id": 1}, message="User created successfully"
         )
 
         assert status_code == 200
@@ -489,10 +488,7 @@ class TestSuccessResponse:
 
     def test_with_201_created(self, app_context: Flask) -> None:
         """Test success response with 201 Created status."""
-        response, status_code = success_response(
-            data={"id": 1},
-            status_code=201
-        )
+        response, status_code = success_response(data={"id": 1}, status_code=201)
 
         assert status_code == 201
         assert response.get_json()["status"] == "success"
@@ -505,10 +501,7 @@ class TestSuccessResponse:
 
     def test_with_204_no_content(self, app_context: Flask) -> None:
         """Test success response with 204 No Content status."""
-        response, status_code = success_response(
-            data=None,
-            status_code=204
-        )
+        response, status_code = success_response(data=None, status_code=204)
 
         assert status_code == 204
         data = response.get_json()
@@ -516,16 +509,8 @@ class TestSuccessResponse:
 
     def test_with_meta_pagination(self, app_context: Flask) -> None:
         """Test success response with pagination metadata."""
-        meta = {
-            "page": 1,
-            "per_page": 20,
-            "total": 100,
-            "pages": 5
-        }
-        response, status_code = success_response(
-            data=[{"id": 1}],
-            meta=meta
-        )
+        meta = {"page": 1, "per_page": 20, "total": 100, "pages": 5}
+        response, status_code = success_response(data=[{"id": 1}], meta=meta)
 
         assert status_code == 200
         data = response.get_json()
@@ -542,7 +527,7 @@ class TestSuccessResponse:
             "total": 1000,
             "pages": 20,
             "timestamp": "2025-01-22T10:00:00Z",
-            "version": "v1"
+            "version": "v1",
         }
         response, status_code = success_response(meta=meta)
 
@@ -607,14 +592,8 @@ class TestSuccessResponse:
     def test_nested_data_structure(self, app_context: Flask) -> None:
         """Test success response with nested data structures."""
         payload = {
-            "user": {
-                "id": 1,
-                "profile": {
-                    "name": "Alice",
-                    "email": "alice@example.com"
-                }
-            },
-            "permissions": ["read", "write"]
+            "user": {"id": 1, "profile": {"name": "Alice", "email": "alice@example.com"}},
+            "permissions": ["read", "write"],
         }
         response, status_code = success_response(data=payload)
 
@@ -638,10 +617,7 @@ class TestErrorResponse:
 
     def test_with_400_bad_request(self, app_context: Flask) -> None:
         """Test error response with 400 Bad Request."""
-        response, status_code = error_response(
-            "Invalid input",
-            status_code=400
-        )
+        response, status_code = error_response("Invalid input", status_code=400)
 
         assert status_code == 400
         data = response.get_json()
@@ -650,10 +626,7 @@ class TestErrorResponse:
 
     def test_with_401_unauthorized(self, app_context: Flask) -> None:
         """Test error response with 401 Unauthorized."""
-        response, status_code = error_response(
-            "Authentication required",
-            status_code=401
-        )
+        response, status_code = error_response("Authentication required", status_code=401)
 
         assert status_code == 401
         data = response.get_json()
@@ -661,10 +634,7 @@ class TestErrorResponse:
 
     def test_with_403_forbidden(self, app_context: Flask) -> None:
         """Test error response with 403 Forbidden."""
-        response, status_code = error_response(
-            "Access denied",
-            status_code=403
-        )
+        response, status_code = error_response("Access denied", status_code=403)
 
         assert status_code == 403
         data = response.get_json()
@@ -672,10 +642,7 @@ class TestErrorResponse:
 
     def test_with_404_not_found(self, app_context: Flask) -> None:
         """Test error response with 404 Not Found."""
-        response, status_code = error_response(
-            "Resource not found",
-            status_code=404
-        )
+        response, status_code = error_response("Resource not found", status_code=404)
 
         assert status_code == 404
         data = response.get_json()
@@ -683,10 +650,7 @@ class TestErrorResponse:
 
     def test_with_422_unprocessable_entity(self, app_context: Flask) -> None:
         """Test error response with 422 Unprocessable Entity."""
-        response, status_code = error_response(
-            "Validation failed",
-            status_code=422
-        )
+        response, status_code = error_response("Validation failed", status_code=422)
 
         assert status_code == 422
         data = response.get_json()
@@ -694,10 +658,7 @@ class TestErrorResponse:
 
     def test_with_500_internal_server_error(self, app_context: Flask) -> None:
         """Test error response with 500 Internal Server Error."""
-        response, status_code = error_response(
-            "Internal server error",
-            status_code=500
-        )
+        response, status_code = error_response("Internal server error", status_code=500)
 
         assert status_code == 500
         data = response.get_json()
@@ -705,11 +666,7 @@ class TestErrorResponse:
 
     def test_with_single_kwarg(self, app_context: Flask) -> None:
         """Test error response with single additional field."""
-        response, status_code = error_response(
-            "Email is invalid",
-            status_code=422,
-            field="email"
-        )
+        response, status_code = error_response("Email is invalid", status_code=422, field="email")
 
         assert status_code == 422
         data = response.get_json()
@@ -724,7 +681,7 @@ class TestErrorResponse:
             status_code=422,
             field="email",
             code="INVALID_EMAIL",
-            constraint="EMAIL_FORMAT"
+            constraint="EMAIL_FORMAT",
         )
 
         assert status_code == 422
@@ -736,9 +693,7 @@ class TestErrorResponse:
     def test_with_code_kwarg(self, app_context: Flask) -> None:
         """Test error response with error code."""
         response, status_code = error_response(
-            "Invalid credentials",
-            status_code=401,
-            code="AUTH_FAILED"
+            "Invalid credentials", status_code=401, code="AUTH_FAILED"
         )
 
         assert status_code == 401
@@ -748,11 +703,7 @@ class TestErrorResponse:
     def test_with_dict_kwarg(self, app_context: Flask) -> None:
         """Test error response with dict as additional field."""
         errors = {"email": "Invalid format", "password": "Too short"}
-        response, status_code = error_response(
-            "Validation failed",
-            status_code=422,
-            errors=errors
-        )
+        response, status_code = error_response("Validation failed", status_code=422, errors=errors)
 
         assert status_code == 422
         data = response.get_json()
@@ -763,9 +714,7 @@ class TestErrorResponse:
         """Test error response with list as additional field."""
         errors = ["Field A is required", "Field B is invalid"]
         response, status_code = error_response(
-            "Multiple validation errors",
-            status_code=422,
-            errors=errors
+            "Multiple validation errors", status_code=422, errors=errors
         )
 
         assert status_code == 422
@@ -798,10 +747,7 @@ class TestErrorResponse:
     def test_kwarg_overrides(self, app_context: Flask) -> None:
         """Test that kwargs properly merge into response."""
         response, _ = error_response(
-            "Test error",
-            status_code=400,
-            type="validation",
-            severity="high"
+            "Test error", status_code=400, type="validation", severity="high"
         )
 
         data = response.get_json()
@@ -816,12 +762,10 @@ class TestIntegrationResponsesWithClient:
 
     def test_success_response_in_route(self, app: Flask, client) -> None:
         """Test success_response used in a route handler."""
+
         @app.route("/api/v1/user")
         def get_user():
-            return success_response(
-                data={"id": 1, "name": "Alice"},
-                status_code=200
-            )
+            return success_response(data={"id": 1, "name": "Alice"}, status_code=200)
 
         response = client.get("/api/v1/user")
 
@@ -833,13 +777,10 @@ class TestIntegrationResponsesWithClient:
 
     def test_error_response_in_route(self, app: Flask, client) -> None:
         """Test error_response used in a route handler."""
+
         @app.route("/api/v1/invalid")
         def invalid_endpoint():
-            return error_response(
-                "Invalid request",
-                status_code=400,
-                field="email"
-            )
+            return error_response("Invalid request", status_code=400, field="email")
 
         response = client.get("/api/v1/invalid")
 
@@ -851,12 +792,11 @@ class TestIntegrationResponsesWithClient:
 
     def test_created_response_in_route(self, app: Flask, client) -> None:
         """Test 201 Created response."""
+
         @app.route("/api/v1/users", methods=["POST"])
         def create_user():
             return success_response(
-                data={"id": 1, "name": "Alice"},
-                message="User created",
-                status_code=201
+                data={"id": 1, "name": "Alice"}, message="User created", status_code=201
             )
 
         response = client.post("/api/v1/users")
@@ -868,13 +808,10 @@ class TestIntegrationResponsesWithClient:
 
     def test_unauthorized_response(self, app: Flask, client) -> None:
         """Test 401 Unauthorized response."""
+
         @app.route("/api/v1/protected")
         def protected_route():
-            return error_response(
-                "Authentication required",
-                status_code=401,
-                code="AUTH_REQUIRED"
-            )
+            return error_response("Authentication required", status_code=401, code="AUTH_REQUIRED")
 
         response = client.get("/api/v1/protected")
 
@@ -884,13 +821,11 @@ class TestIntegrationResponsesWithClient:
 
     def test_not_found_response(self, app: Flask, client) -> None:
         """Test 404 Not Found response."""
+
         @app.route("/api/v1/users/<int:user_id>")
         def get_user_by_id(user_id):
             if user_id != 1:
-                return error_response(
-                    "User not found",
-                    status_code=404
-                )
+                return error_response("User not found", status_code=404)
             return success_response(data={"id": 1, "name": "Alice"})
 
         response = client.get("/api/v1/users/999")
@@ -901,17 +836,11 @@ class TestIntegrationResponsesWithClient:
 
     def test_validation_error_response(self, app: Flask, client) -> None:
         """Test validation error response with multiple fields."""
+
         @app.route("/api/v1/validate", methods=["POST"])
         def validate_input():
-            errors = {
-                "email": "Invalid format",
-                "password": "Too short"
-            }
-            return error_response(
-                "Validation failed",
-                status_code=422,
-                errors=errors
-            )
+            errors = {"email": "Invalid format", "password": "Too short"}
+            return error_response("Validation failed", status_code=422, errors=errors)
 
         response = client.post("/api/v1/validate")
 
@@ -922,12 +851,10 @@ class TestIntegrationResponsesWithClient:
 
     def test_internal_server_error(self, app: Flask, client) -> None:
         """Test 500 Internal Server Error response."""
+
         @app.route("/api/v1/error")
         def error_route():
-            return error_response(
-                "Internal server error",
-                status_code=500
-            )
+            return error_response("Internal server error", status_code=500)
 
         response = client.get("/api/v1/error")
 
@@ -937,14 +864,12 @@ class TestIntegrationResponsesWithClient:
 
     def test_paginated_success_response(self, app: Flask, client) -> None:
         """Test success_response with pagination metadata."""
+
         @app.route("/api/v1/items")
         def list_items():
             items = [{"id": i} for i in range(1, 11)]
             paginated = paginate(items, page=1, per_page=5)
-            return success_response(
-                data=paginated["items"],
-                meta=paginated
-            )
+            return success_response(data=paginated["items"], meta=paginated)
 
         response = client.get("/api/v1/items")
 
@@ -964,10 +889,7 @@ class TestIntegrationResponsesWithClient:
             page, per_page = get_pagination_params(default_per_page=20)
             products = [{"id": i, "name": f"Product {i}"} for i in range(1, 101)]
             paginated = paginate(products, page=page, per_page=per_page)
-            return success_response(
-                data=paginated["items"],
-                meta=paginated
-            )
+            return success_response(data=paginated["items"], meta=paginated)
 
         response = client.get("/api/v1/products?page=2&per_page=25")
 
@@ -986,13 +908,10 @@ class TestIntegrationResponsesWithClient:
         Note: 204 responses typically have no body, but Flask's jsonify
         still returns a JSON response. Test verifies the status code.
         """
+
         @app.route("/api/v1/items/<int:item_id>", methods=["DELETE"])
         def delete_item(item_id):
-            return success_response(
-                data=None,
-                message="Item deleted",
-                status_code=204
-            )
+            return success_response(data=None, message="Item deleted", status_code=204)
 
         response = client.delete("/api/v1/items/1")
 
@@ -1004,14 +923,12 @@ class TestIntegrationResponsesWithClient:
 
     def test_empty_list_response(self, app: Flask, client) -> None:
         """Test endpoint returning empty list."""
+
         @app.route("/api/v1/empty")
         def empty_list():
             items = []
             paginated = paginate(items, page=1, per_page=20)
-            return success_response(
-                data=paginated["items"],
-                meta=paginated
-            )
+            return success_response(data=paginated["items"], meta=paginated)
 
         response = client.get("/api/v1/empty")
 
@@ -1023,14 +940,12 @@ class TestIntegrationResponsesWithClient:
 
     def test_single_item_response(self, app: Flask, client) -> None:
         """Test endpoint returning single item in list."""
+
         @app.route("/api/v1/single")
         def single_item():
             items = [{"id": 1, "data": "test"}]
             paginated = paginate(items, page=1, per_page=20)
-            return success_response(
-                data=paginated["items"],
-                meta=paginated
-            )
+            return success_response(data=paginated["items"], meta=paginated)
 
         response = client.get("/api/v1/single")
 
@@ -1046,17 +961,14 @@ class TestIntegrationErrorHandling:
 
     def test_multiple_error_formats(self, app: Flask, client) -> None:
         """Test various error response formats."""
+
         @app.route("/api/v1/error1")
         def error1():
             return error_response("Simple error")
 
         @app.route("/api/v1/error2")
         def error2():
-            return error_response(
-                "Error with field",
-                status_code=422,
-                field="email"
-            )
+            return error_response("Error with field", status_code=422, field="email")
 
         @app.route("/api/v1/error3")
         def error3():
@@ -1064,7 +976,7 @@ class TestIntegrationErrorHandling:
                 "Error with details",
                 status_code=400,
                 code="INVALID_REQUEST",
-                details="Additional context"
+                details="Additional context",
             )
 
         # Test simple error
@@ -1101,10 +1013,7 @@ class TestIntegrationComplexScenarios:
                 items = [{"id": i} for i in range(1, 51)]
                 paginated = paginate(items, page=page, per_page=per_page)
 
-            return success_response(
-                data=paginated["items"],
-                meta=paginated
-            )
+            return success_response(data=paginated["items"], meta=paginated)
 
         # First page
         resp1 = client.get("/api/v1/search?page=1")
@@ -1120,20 +1029,16 @@ class TestIntegrationComplexScenarios:
 
     def test_nested_data_response(self, app: Flask, client) -> None:
         """Test response with nested data structures."""
+
         @app.route("/api/v1/nested")
         def nested_data():
             data = {
                 "user": {
                     "id": 1,
                     "name": "Alice",
-                    "profile": {
-                        "bio": "Test user",
-                        "roles": ["admin", "user"]
-                    }
+                    "profile": {"bio": "Test user", "roles": ["admin", "user"]},
                 },
-                "metadata": {
-                    "created": "2025-01-22"
-                }
+                "metadata": {"created": "2025-01-22"},
             }
             return success_response(data=data)
 
@@ -1145,13 +1050,14 @@ class TestIntegrationComplexScenarios:
 
     def test_response_with_all_fields(self, app: Flask, client) -> None:
         """Test response with data, message, and meta."""
+
         @app.route("/api/v1/full")
         def full_response():
             return success_response(
                 data={"id": 1},
                 message="Custom message",
                 status_code=200,
-                meta={"version": "v1", "timestamp": "2025-01-22"}
+                meta={"version": "v1", "timestamp": "2025-01-22"},
             )
 
         response = client.get("/api/v1/full")
@@ -1165,21 +1071,15 @@ class TestIntegrationComplexScenarios:
 
     def test_batch_operations_response(self, app: Flask, client) -> None:
         """Test response for batch operations."""
+
         @app.route("/api/v1/batch")
         def batch_operation():
             results = [
                 {"id": 1, "status": "success"},
                 {"id": 2, "status": "failed", "error": "Not found"},
-                {"id": 3, "status": "success"}
+                {"id": 3, "status": "success"},
             ]
-            return success_response(
-                data=results,
-                meta={
-                    "total": 3,
-                    "succeeded": 2,
-                    "failed": 1
-                }
-            )
+            return success_response(data=results, meta={"total": 3, "succeeded": 2, "failed": 1})
 
         response = client.get("/api/v1/batch")
 

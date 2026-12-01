@@ -55,7 +55,7 @@ class H3Client:
 
         if self._h3_client is None and self._cfg.h3_enabled:
             try:
-                from httpx_h3 import AsyncH3Client  # type: ignore[import-untyped]
+                from httpx_h3 import AsyncH3Client
 
                 self._h3_client = AsyncH3Client(
                     base_url=self._cfg.base_url,

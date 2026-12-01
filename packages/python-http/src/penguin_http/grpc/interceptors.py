@@ -19,6 +19,13 @@ import jwt
 
 logger = logging.getLogger(__name__)
 
+type _Handler = grpc.RpcMethodHandler[Any, Any]
+
+
+def _as_str(value: str | bytes) -> str:
+    """Normalize a gRPC metadata value (str or bytes) to str."""
+    return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
+
 
 class AuthInterceptor(grpc.ServerInterceptor):
     """
@@ -52,9 +59,9 @@ class AuthInterceptor(grpc.ServerInterceptor):
 
     def intercept_service(
         self,
-        continuation: Callable[[grpc.HandlerCallDetails], grpc.RpcMethodHandler],
+        continuation: Callable[[grpc.HandlerCallDetails], _Handler | None],
         handler_call_details: grpc.HandlerCallDetails,
-    ) -> grpc.RpcMethodHandler:
+    ) -> _Handler | None:
         """Intercept and validate authentication."""
         method = handler_call_details.method
 
@@ -64,7 +71,7 @@ class AuthInterceptor(grpc.ServerInterceptor):
 
         # Extract token from metadata
         metadata = dict(handler_call_details.invocation_metadata)
-        auth_header = metadata.get("authorization", "")
+        auth_header = _as_str(metadata.get("authorization", ""))
 
         if not auth_header.startswith("Bearer "):
             logger.warning(f"Missing or invalid auth header for {method}")
@@ -100,7 +107,7 @@ class AuthInterceptor(grpc.ServerInterceptor):
         self,
         code: grpc.StatusCode,
         details: str,
-    ) -> grpc.RpcMethodHandler:
+    ) -> _Handler | None:
         """Return an RPC handler that aborts with error."""
 
         def abort(request: Any, context: grpc.ServicerContext) -> None:
@@ -147,16 +154,16 @@ class RateLimitInterceptor(grpc.ServerInterceptor):
 
     def intercept_service(
         self,
-        continuation: Callable[[grpc.HandlerCallDetails], grpc.RpcMethodHandler],
+        continuation: Callable[[grpc.HandlerCallDetails], _Handler | None],
         handler_call_details: grpc.HandlerCallDetails,
-    ) -> grpc.RpcMethodHandler:
+    ) -> _Handler | None:
         """Intercept and check rate limits."""
         # Determine client identifier
         metadata = dict(handler_call_details.invocation_metadata)
 
         if self.per_user:
             # Extract user from token
-            auth_header = metadata.get("authorization", "")
+            auth_header = _as_str(metadata.get("authorization", ""))
             if auth_header.startswith("Bearer "):
                 try:
                     token = auth_header[7:]
@@ -203,7 +210,7 @@ class RateLimitInterceptor(grpc.ServerInterceptor):
         self,
         code: grpc.StatusCode,
         details: str,
-    ) -> grpc.RpcMethodHandler:
+    ) -> _Handler | None:
         """Return an RPC handler that aborts with error."""
 
         def abort(request: Any, context: grpc.ServicerContext) -> None:
@@ -225,9 +232,9 @@ class AuditInterceptor(grpc.ServerInterceptor):
 
     def intercept_service(
         self,
-        continuation: Callable[[grpc.HandlerCallDetails], grpc.RpcMethodHandler],
+        continuation: Callable[[grpc.HandlerCallDetails], _Handler | None],
         handler_call_details: grpc.HandlerCallDetails,
-    ) -> grpc.RpcMethodHandler:
+    ) -> _Handler | None:
         """Intercept and log requests."""
         method = handler_call_details.method
         start_time = time.time()
@@ -299,9 +306,9 @@ class CorrelationInterceptor(grpc.ServerInterceptor):
 
     def intercept_service(
         self,
-        continuation: Callable[[grpc.HandlerCallDetails], grpc.RpcMethodHandler],
+        continuation: Callable[[grpc.HandlerCallDetails], _Handler | None],
         handler_call_details: grpc.HandlerCallDetails,
-    ) -> grpc.RpcMethodHandler:
+    ) -> _Handler | None:
         """Intercept and add correlation ID."""
         metadata = dict(handler_call_details.invocation_metadata)
 
@@ -326,9 +333,9 @@ class RecoveryInterceptor(grpc.ServerInterceptor):
 
     def intercept_service(
         self,
-        continuation: Callable[[grpc.HandlerCallDetails], grpc.RpcMethodHandler],
+        continuation: Callable[[grpc.HandlerCallDetails], _Handler | None],
         handler_call_details: grpc.HandlerCallDetails,
-    ) -> grpc.RpcMethodHandler:
+    ) -> _Handler | None:
         """Intercept and handle exceptions."""
         handler = continuation(handler_call_details)
 

@@ -6,7 +6,6 @@ import asyncio
 import json
 import logging
 import ssl
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -23,7 +22,6 @@ from penguin_http.h3.middleware import (
     LoggingMiddleware,
 )
 from penguin_http.h3.server import _build_ssl_context, run, serve
-
 
 # ============================================================================
 # FIXTURES & HELPERS
@@ -248,9 +246,7 @@ class TestCorrelationIDMiddleware:
         assert len(basic_scope["state"]["correlation_id"]) == 36  # UUID4 length
 
     @pytest.mark.asyncio
-    async def test_http_scope_uses_existing_correlation_id(
-        self, scope_with_headers
-    ):
+    async def test_http_scope_uses_existing_correlation_id(self, scope_with_headers):
         """Test HTTP scope uses existing X-Correlation-ID header."""
         app = AsyncMock()
         middleware = CorrelationIDMiddleware(app)
@@ -320,6 +316,7 @@ class TestLoggingMiddleware:
     @pytest.mark.asyncio
     async def test_logs_request_details(self, basic_scope, caplog):
         """Test logging middleware logs request method, path, status, duration."""
+
         async def mock_app(scope, receive, send):
             await send({"type": "http.response.start", "status": 200, "headers": []})
             await send({"type": "http.response.body", "body": b"OK"})
@@ -340,6 +337,7 @@ class TestLoggingMiddleware:
     @pytest.mark.asyncio
     async def test_captures_status_code(self, basic_scope):
         """Test logging middleware captures response status code."""
+
         async def mock_app(scope, receive, send):
             await send({"type": "http.response.start", "status": 404, "headers": []})
             await send({"type": "http.response.body", "body": b"Not Found"})
@@ -375,6 +373,7 @@ class TestLoggingMiddleware:
     @pytest.mark.asyncio
     async def test_logs_even_on_app_exception(self, basic_scope, caplog):
         """Test logging middleware logs even if app raises."""
+
         async def mock_app(scope, receive, send):
             raise ValueError("App error")
 
@@ -393,6 +392,7 @@ class TestLoggingMiddleware:
     @pytest.mark.asyncio
     async def test_measures_duration_approximately(self, basic_scope):
         """Test logging middleware measures request duration."""
+
         async def mock_app(scope, receive, send):
             await asyncio.sleep(0.01)  # 10ms
             await send({"type": "http.response.start", "status": 200, "headers": []})
@@ -623,7 +623,9 @@ class TestBuildSSLContext:
 
     def test_invalid_cert_path_raises_h3_tls_error(self):
         """Test _build_ssl_context raises H3TLSError for invalid cert path."""
-        tls = TLSConfig(cert_path=Path("/nonexistent/cert.pem"), key_path=Path("/nonexistent/key.pem"))
+        tls = TLSConfig(
+            cert_path=Path("/nonexistent/cert.pem"), key_path=Path("/nonexistent/key.pem")
+        )
         cfg = ServerConfig(tls=tls)
 
         with pytest.raises(H3TLSError):
@@ -814,7 +816,10 @@ class TestServeFunction:
 
         with patch.dict(
             "sys.modules",
-            {"hypercorn.asyncio": MagicMock(serve=mock_hypercorn_serve), "hypercorn.config": MagicMock(Config=mock_hypercorn_config)},
+            {
+                "hypercorn.asyncio": MagicMock(serve=mock_hypercorn_serve),
+                "hypercorn.config": MagicMock(Config=mock_hypercorn_config),
+            },
         ):
             try:
                 await serve(app, cfg)
@@ -831,9 +836,15 @@ class TestServeFunction:
         mock_hypercorn_serve = AsyncMock()
         mock_hypercorn_config = MagicMock()
 
-        with patch("penguin_http.h3.server.ServerConfig.from_env", return_value=mock_config), patch.dict(
-            "sys.modules",
-            {"hypercorn.asyncio": MagicMock(serve=mock_hypercorn_serve), "hypercorn.config": MagicMock(Config=mock_hypercorn_config)},
+        with (
+            patch("penguin_http.h3.server.ServerConfig.from_env", return_value=mock_config),
+            patch.dict(
+                "sys.modules",
+                {
+                    "hypercorn.asyncio": MagicMock(serve=mock_hypercorn_serve),
+                    "hypercorn.config": MagicMock(Config=mock_hypercorn_config),
+                },
+            ),
         ):
             try:
                 await serve(app, None)
@@ -851,7 +862,10 @@ class TestServeFunction:
 
         with patch.dict(
             "sys.modules",
-            {"hypercorn.asyncio": MagicMock(serve=mock_hypercorn_serve), "hypercorn.config": MagicMock(Config=mock_hypercorn_config)},
+            {
+                "hypercorn.asyncio": MagicMock(serve=mock_hypercorn_serve),
+                "hypercorn.config": MagicMock(Config=mock_hypercorn_config),
+            },
         ):
             with pytest.raises(H3ServerError):
                 await serve(app, cfg)
@@ -927,9 +941,10 @@ class TestRunFunction:
         cfg = ServerConfig(h2_enabled=True, h3_enabled=False)
 
         mock_serve = AsyncMock()
-        with patch("penguin_http.h3.server.serve", mock_serve), patch(
-            "penguin_http.h3.server.asyncio.run"
-        ) as mock_asyncio_run:
+        with (
+            patch("penguin_http.h3.server.serve", mock_serve),
+            patch("penguin_http.h3.server.asyncio.run") as mock_asyncio_run,
+        ):
             run(app, cfg)
 
             mock_asyncio_run.assert_called_once()
@@ -942,8 +957,9 @@ class TestRunFunction:
         async def mock_serve(a, c):
             pass
 
-        with patch("penguin_http.h3.server.serve", mock_serve), patch(
-            "penguin_http.h3.server.asyncio.run", side_effect=lambda coro: None
+        with (
+            patch("penguin_http.h3.server.serve", mock_serve),
+            patch("penguin_http.h3.server.asyncio.run", side_effect=lambda coro: None),
         ):
             run(app, cfg)
 
@@ -954,8 +970,9 @@ class TestRunFunction:
         async def mock_serve(a, c):
             pass
 
-        with patch("penguin_http.h3.server.serve", mock_serve), patch(
-            "penguin_http.h3.server.asyncio.run", side_effect=lambda coro: None
+        with (
+            patch("penguin_http.h3.server.serve", mock_serve),
+            patch("penguin_http.h3.server.asyncio.run", side_effect=lambda coro: None),
         ):
             run(app)
 
