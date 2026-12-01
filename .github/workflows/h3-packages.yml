@@ -26,6 +26,7 @@ jobs:
         id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
           REF: ${{ github.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -58,6 +59,15 @@ jobs:
                 l="$(lang_of "$(printf '%s' "$REF" | cut -d/ -f4)")"
                 hit="$hit $l" ;;
               *) run_all=true ;;
+            esac
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            case "${BASE_REF:-}" in
+              release/*)
+                rel_pkg="$(printf '%s' "$BASE_REF" | cut -d/ -f2)"
+                l="$(lang_of "$rel_pkg")"
+                run_all=false
+                if [ -n "$l" ]; then hit="$l"; else hit=""; fi ;;
             esac
           fi
           [ "$run_all" = true ] && hit="$all_langs"
