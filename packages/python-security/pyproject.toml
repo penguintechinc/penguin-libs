@@ -78,6 +78,11 @@ python_version = "3.13"
 warn_return_any = true
 disallow_untyped_defs = true
 
+# flask-restx ships no stubs and no types-* package exists; scoped, not global.
+[[tool.mypy.overrides]]
+module = ["flask_restx", "flask_restx.*"]
+ignore_missing_imports = true
+
 [tool.coverage.run]
 source = ["src/penguin_security"]
 

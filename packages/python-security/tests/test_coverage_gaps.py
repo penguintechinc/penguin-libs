@@ -7,32 +7,22 @@ Tests for:
 - validation/network.py (lines 49, 102, 110-111, 131, 165, 186-190, 229, 244-245)
 """
 
-import asyncio
+import importlib.util
 import json
-from typing import Optional
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from pydantic import BaseModel, ValidationError
 
-# Test imports for Flask/RESTX integration
-try:
-    from flask import Flask, Response, request
-    FLASK_AVAILABLE = True
-except ImportError:
-    FLASK_AVAILABLE = False
-
 # Import modules under test
-from penguin_security.pydantic.openapi import (
-    generate_openapi_schema,
-    pydantic_to_restx_field,
-)
 from penguin_security.pydantic.flask_integration import (
     ValidationErrorResponse,
     model_response,
-    validate_body,
-    validate_query_params,
     validated_request,
+)
+from penguin_security.pydantic.openapi import (
+    generate_openapi_schema,
+    pydantic_to_restx_field,
 )
 from penguin_security.validation.network import (
     IsEmail,
@@ -41,10 +31,15 @@ from penguin_security.validation.network import (
     IsURL,
 )
 
+# Test imports for Flask/RESTX integration
+FLASK_AVAILABLE = importlib.util.find_spec("flask") is not None
+if FLASK_AVAILABLE:
+    from flask import Response
 
 # ============================================================================
 # Tests for pydantic/openapi.py
 # ============================================================================
+
 
 class TestGenerateOpenAPISchema:
     """Tests for generate_openapi_schema function."""
@@ -67,7 +62,7 @@ class TestGenerateOpenAPISchema:
 
         class ModelWithOptional(BaseModel):
             name: str
-            description: Optional[str] = None
+            description: str | None = None
 
         schema = generate_openapi_schema(ModelWithOptional)
         assert "properties" in schema
@@ -88,8 +83,6 @@ class TestPydanticToRestxFieldWithMocking:
         from penguin_security.pydantic import openapi as openapi_module
 
         with patch.object(openapi_module, "restx_fields", None):
-            field_info = BaseModel.__fields__ if hasattr(BaseModel, "__fields__") else {}
-
             with pytest.raises(ImportError, match="flask_restx is required"):
                 from pydantic.fields import FieldInfo
 
@@ -103,10 +96,7 @@ class TestPydanticToRestxFieldWithMocking:
         Test pydantic_to_restx_field with Optional type handling
         (lines 35-38).
         """
-        try:
-            from flask_restx import fields as restx_fields
-        except ImportError:
-            pytest.skip("flask_restx not available")
+        pytest.importorskip("flask_restx")
 
         from pydantic.fields import FieldInfo
 
@@ -114,8 +104,8 @@ class TestPydanticToRestxFieldWithMocking:
         mock_field_info.is_required.return_value = False
         mock_field_info.description = "Test field"
 
-        # Test Optional[str] type
-        result = pydantic_to_restx_field(mock_field_info, Optional[str])
+        # Test str | None type
+        result = pydantic_to_restx_field(mock_field_info, str | None)
         assert result is not None
         # Check that field was created with required=False
         assert mock_field_info.is_required.called
@@ -125,20 +115,16 @@ class TestPydanticToRestxFieldWithMocking:
         Test pydantic_to_restx_field with List type handling
         (lines 42-44).
         """
-        try:
-            from flask_restx import fields as restx_fields
-        except ImportError:
-            pytest.skip("flask_restx not available")
+        pytest.importorskip("flask_restx")
 
         from pydantic.fields import FieldInfo
-        from typing import List
 
         mock_field_info = MagicMock(spec=FieldInfo)
         mock_field_info.is_required.return_value = True
         mock_field_info.description = "Test list field"
 
         # Test List[str] type
-        result = pydantic_to_restx_field(mock_field_info, List[str])
+        result = pydantic_to_restx_field(mock_field_info, list[str])
         assert result is not None
         assert mock_field_info.is_required.called
 
@@ -147,29 +133,22 @@ class TestPydanticToRestxFieldWithMocking:
         Test pydantic_to_restx_field with Dict type handling
         (line 48).
         """
-        try:
-            from flask_restx import fields as restx_fields
-        except ImportError:
-            pytest.skip("flask_restx not available")
+        pytest.importorskip("flask_restx")
 
         from pydantic.fields import FieldInfo
-        from typing import Dict
 
         mock_field_info = MagicMock(spec=FieldInfo)
         mock_field_info.is_required.return_value = True
         mock_field_info.description = "Test dict field"
 
         # Test Dict type
-        result = pydantic_to_restx_field(mock_field_info, Dict[str, str])
+        result = pydantic_to_restx_field(mock_field_info, dict[str, str])
         assert result is not None
         assert mock_field_info.is_required.called
 
     def test_pydantic_to_restx_field_basic_types(self) -> None:
         """Test pydantic_to_restx_field with basic Python types."""
-        try:
-            from flask_restx import fields as restx_fields
-        except ImportError:
-            pytest.skip("flask_restx not available")
+        pytest.importorskip("flask_restx")
 
         from pydantic.fields import FieldInfo
 
@@ -186,6 +165,7 @@ class TestPydanticToRestxFieldWithMocking:
 # ============================================================================
 # Tests for pydantic/flask_integration.py
 # ============================================================================
+
 
 class TestValidatedRequestAsync:
     """Tests for validated_request decorator with async handlers."""
@@ -256,10 +236,7 @@ class TestValidatedRequestAsync:
             return {"name": body.name, "user_id": query.user_id}
 
         app = Flask(__name__)
-        with app.test_request_context(
-            "/?user_id=123",
-            json={"name": "Test"}
-        ):
+        with app.test_request_context("/?user_id=123", json={"name": "Test"}):
             result = await handler()
             assert result["name"] == "Test"
             assert result["user_id"] == 123
@@ -320,6 +297,7 @@ class TestModelResponseNonAppContext:
         Test model_response creates Response when not in Flask app context
         (lines 175-178).
         """
+
         class UserModel(BaseModel):
             id: str
             name: str
@@ -340,18 +318,15 @@ class TestModelResponseNonAppContext:
         """
         Test model_response with exclude_none outside app context.
         """
+
         class UserModel(BaseModel):
             id: str
             name: str
-            email: Optional[str] = None
+            email: str | None = None
 
         user = UserModel(id="123", name="Test", email=None)
 
-        response, status_code = model_response(
-            user,
-            status_code=200,
-            exclude_none=True
-        )
+        response, status_code = model_response(user, status_code=200, exclude_none=True)
 
         assert status_code == 200
         response_data = json.loads(response.get_data(as_text=True))
@@ -362,6 +337,7 @@ class TestModelResponseNonAppContext:
 # ============================================================================
 # Tests for validation/network.py
 # ============================================================================
+
 
 class TestIsEmailNonString:
     """Tests for IsEmail validator with non-string input."""
@@ -569,6 +545,7 @@ class TestIsHostnameNonString:
 # ============================================================================
 # Additional edge case and integration tests
 # ============================================================================
+
 
 class TestValidationIntegration:
     """Integration tests combining multiple validation components."""

@@ -24,7 +24,8 @@ Usage:
 
 from __future__ import annotations
 
-from typing import Annotated
+from collections.abc import Callable
+from typing import Annotated, Any, cast
 
 from pydantic import AfterValidator
 
@@ -41,7 +42,7 @@ from penguin_security.validation import (
 )
 
 
-def _validate_with_is_validator(validator_instance) -> callable:
+def _validate_with_is_validator(validator_instance: Callable[[str], Any]) -> Callable[[str], str]:
     """
     Create a Pydantic validator function from an IS_* validator.
 
@@ -56,7 +57,7 @@ def _validate_with_is_validator(validator_instance) -> callable:
         result = validator_instance(value)
         if not result.is_valid:
             raise ValueError(result.error or "Validation failed")
-        return result.value
+        return cast(str, result.value)
 
     return validate
 
@@ -175,7 +176,7 @@ def strong_password(
     require_digit: bool = True,
     special_chars: str | None = None,
     disallow_spaces: bool = True,
-) -> type:
+) -> Any:
     """
     Create a custom strong password Annotated type.
 
@@ -221,7 +222,7 @@ def strong_password(
 def bounded_str(
     min_length: int = 0,
     max_length: int | None = None,
-) -> type:
+) -> Any:
     """
     Create a custom bounded string Annotated type.
 
@@ -293,7 +294,7 @@ Example:
 # Pre-built text length types
 
 
-def _name255_validator():
+def _name255_validator() -> Any:
     """Create Name255 type with custom error message."""
     validator = IsLength(
         min_length=1,

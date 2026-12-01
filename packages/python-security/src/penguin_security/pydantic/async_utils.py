@@ -29,11 +29,11 @@ async def run_in_threadpool[T](func: Callable[..., T], *args: Any, **kwargs: Any
 class AsyncValidator:
     """Registry for async validators that need DB lookups."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize validator registry."""
-        self._validators: dict[str, Callable] = {}
+        self._validators: dict[str, Callable[..., Any]] = {}
 
-    def register(self, field_name: str):
+    def register(self, field_name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
         """Decorator to register async validators.
 
         Args:
@@ -43,13 +43,15 @@ class AsyncValidator:
             Decorator function
         """
 
-        def decorator(func: Callable):
+        def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
             self._validators[field_name] = func
             return func
 
         return decorator
 
-    async def validate_model(self, model: BaseModel, db, **context) -> list[dict[str, Any]]:
+    async def validate_model(
+        self, model: BaseModel, db: Any, **context: Any
+    ) -> list[dict[str, Any]]:
         """Run all registered validators on a model.
 
         Args:
@@ -60,7 +62,7 @@ class AsyncValidator:
         Returns:
             List of error dicts with 'field' and 'message' keys
         """
-        errors = []
+        errors: list[dict[str, Any]] = []
         for field_name, validator in self._validators.items():
             if hasattr(model, field_name):
                 value = getattr(model, field_name)
@@ -71,7 +73,7 @@ class AsyncValidator:
         return errors
 
 
-async def validate_foreign_key(table, value: int, resource_name: str = "Resource") -> None:
+async def validate_foreign_key(table: Any, value: int, resource_name: str = "Resource") -> None:
     """Validate foreign key exists in PyDAL table.
 
     Args:
@@ -83,8 +85,8 @@ async def validate_foreign_key(table, value: int, resource_name: str = "Resource
         ValueError: If foreign key does not exist
     """
 
-    def _check():
-        return table[value] is not None
+    def _check() -> bool:
+        return bool(table[value] is not None)
 
     exists = await run_in_threadpool(_check)
     if not exists:
@@ -92,7 +94,7 @@ async def validate_foreign_key(table, value: int, resource_name: str = "Resource
 
 
 async def validate_unique_field(
-    table, field_name: str, value: Any, exclude_id: int | None = None
+    table: Any, field_name: str, value: Any, exclude_id: int | None = None
 ) -> None:
     """Validate field uniqueness in PyDAL table.
 
@@ -106,7 +108,7 @@ async def validate_unique_field(
         ValueError: If duplicate value found
     """
 
-    def _check():
+    def _check() -> Any:
         query = table[field_name] == value
         if exclude_id is not None:
             query &= table.id != exclude_id

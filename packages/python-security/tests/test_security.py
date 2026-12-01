@@ -5,7 +5,6 @@ and input escaping utilities.
 """
 
 import time
-from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
@@ -319,7 +318,7 @@ class TestValidateCsrfToken:
     def test_validate_csrf_token_uses_hmac_compare(self) -> None:
         """Test that validation uses hmac.compare_digest (constant-time by design)."""
         import inspect
-        import hmac
+
         from penguin_security.csrf import validate_csrf_token
 
         source = inspect.getsource(validate_csrf_token)
@@ -992,8 +991,9 @@ class TestSecurityIntegration:
 
     def test_concurrent_rate_limit_safety(self) -> None:
         """Test that rate limiter handles concurrent requests safely."""
-        from penguin_security import check_rate_limit
         import threading
+
+        from penguin_security import check_rate_limit
 
         test_key = f"concurrent_{time.time()}"
         limit = 10

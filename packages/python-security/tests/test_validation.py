@@ -11,7 +11,6 @@ Target: 95%+ line and branch coverage.
 """
 
 from datetime import date, datetime, time
-from re import Pattern
 
 import pytest
 
@@ -36,14 +35,13 @@ from penguin_security.validation import (
     IsSlug,
     IsStrongPassword,
     IsTime,
-    IsURL,
     IsTrimmed,
+    IsURL,
     PasswordOptions,
     ValidationError,
     ValidationResult,
     chain,
 )
-
 
 # ============================================================================
 # BASE VALIDATOR TESTS
