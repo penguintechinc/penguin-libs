@@ -1,26 +1,11 @@
 """Comprehensive tests for penguin-pydantic module."""
 
-import asyncio
-import json
+import importlib.util
 import warnings
-from typing import Optional
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock
 
 import pytest
 from pydantic import BaseModel, ValidationError
-
-# Flask is optional, only import if needed for tests
-try:
-    from flask import Flask, request
-    FLASK_AVAILABLE = True
-except ImportError:
-    FLASK_AVAILABLE = False
-
-try:
-    from flask_restx import Api
-    FLASK_RESTX_AVAILABLE = True
-except ImportError:
-    FLASK_RESTX_AVAILABLE = False
 
 from penguin_security.pydantic import (
     ConfigurableModel,
@@ -28,10 +13,10 @@ from penguin_security.pydantic import (
     ElderBaseModel,
     EmailStr,
     HostnameStr,
+    ImmutableModel,
     IPAddressStr,
     IPv4Str,
     IPv6Str,
-    ImmutableModel,
     ModeratePassword,
     Name255,
     NonEmptyStr,
@@ -48,6 +33,10 @@ from penguin_security.pydantic import (
     validate_query_params,
     validated_request,
 )
+
+# Flask is optional, only needed by some tests
+FLASK_AVAILABLE = importlib.util.find_spec("flask") is not None
+FLASK_RESTX_AVAILABLE = importlib.util.find_spec("flask_restx") is not None
 
 
 class TestElderBaseModel:
@@ -90,9 +79,9 @@ class TestElderBaseModel:
 
     def test_use_enum_values(self) -> None:
         """Test that enum values are serialized."""
-        from enum import Enum
+        from enum import StrEnum
 
-        class Status(str, Enum):
+        class Status(StrEnum):
             ACTIVE = "active"
             INACTIVE = "inactive"
 
@@ -137,7 +126,7 @@ class TestElderBaseModel:
         class User(ElderBaseModel):
             id: str
             name: str
-            email: Optional[str] = None
+            email: str | None = None
 
         user = User(id="123", name="John", email=None)
         result = user.to_dict(exclude_none=True)
@@ -150,7 +139,7 @@ class TestElderBaseModel:
         class User(ElderBaseModel):
             id: str
             name: str
-            email: Optional[str] = None
+            email: str | None = None
 
         user = User(id="123", name="John")
         result = user.to_dict(exclude_unset=True)
@@ -231,7 +220,7 @@ class TestElderBaseModel:
         class User(ElderBaseModel):
             id: str
             name: str
-            email: Optional[str] = None
+            email: str | None = None
 
         row_dict = {"id": "123", "name": "John", "email": None}
         user = User.from_row(row_dict)
@@ -279,8 +268,8 @@ class TestElderBaseModel:
         class User(ElderBaseModel):
             id: str
             name: str
-            email: Optional[str] = None
-            phone: Optional[str] = None
+            email: str | None = None
+            phone: str | None = None
 
         # Required fields must be provided
         with pytest.raises(ValidationError):
@@ -426,7 +415,7 @@ class TestConfigurableModel:
 
         class Config(ConfigurableModel):
             name: str
-            value: Optional[str] = None
+            value: str | None = None
 
         config = Config(name="app", value=None, extra="data")
         result = config.to_dict(exclude_none=True)
@@ -929,33 +918,36 @@ class TestStrongPasswordFactory:
 
     def test_custom_strong_password(self) -> None:
         """Test creating custom strong password type."""
-        CustomPassword = strong_password(min_length=12, require_special=True)
+        custom_password = strong_password(min_length=12, require_special=True)
 
         class User(BaseModel):
-            password: CustomPassword
+            password: custom_password
 
         user = User(password="VerySecureP@ss123")
         assert user.password == "VerySecureP@ss123"
 
     def test_custom_password_min_length(self) -> None:
         """Test custom password minimum length."""
-        CustomPassword = strong_password(min_length=12)
+        custom_password = strong_password(min_length=12)
 
         class User(BaseModel):
-            password: CustomPassword
+            password: custom_password
 
         with pytest.raises(ValidationError):
             User(password="ShortP@ss1")
 
     def test_custom_password_no_special_required(self) -> None:
         """Test custom password without special char requirement."""
-        CustomPassword = strong_password(
-            min_length=8, require_special=False, require_uppercase=True,
-            require_lowercase=True, require_digit=True
+        custom_password = strong_password(
+            min_length=8,
+            require_special=False,
+            require_uppercase=True,
+            require_lowercase=True,
+            require_digit=True,
         )
 
         class User(BaseModel):
-            password: CustomPassword
+            password: custom_password
 
         user = User(password="NoSpecial123")
         assert user.password == "NoSpecial123"
@@ -966,40 +958,40 @@ class TestBoundedStrFactory:
 
     def test_bounded_str_creation(self) -> None:
         """Test creating bounded string type."""
-        BoundedString = bounded_str(min_length=5, max_length=10)
+        bounded_string = bounded_str(min_length=5, max_length=10)
 
         class Data(BaseModel):
-            value: BoundedString
+            value: bounded_string
 
         data = Data(value="hello")
         assert data.value == "hello"
 
     def test_bounded_str_too_short(self) -> None:
         """Test bounded string too short."""
-        BoundedString = bounded_str(min_length=5, max_length=10)
+        bounded_string = bounded_str(min_length=5, max_length=10)
 
         class Data(BaseModel):
-            value: BoundedString
+            value: bounded_string
 
         with pytest.raises(ValidationError):
             Data(value="hi")
 
     def test_bounded_str_too_long(self) -> None:
         """Test bounded string too long."""
-        BoundedString = bounded_str(min_length=5, max_length=10)
+        bounded_string = bounded_str(min_length=5, max_length=10)
 
         class Data(BaseModel):
-            value: BoundedString
+            value: bounded_string
 
         with pytest.raises(ValidationError):
             Data(value="this is too long")
 
     def test_bounded_str_unlimited_max(self) -> None:
         """Test bounded string with unlimited max length."""
-        BoundedString = bounded_str(min_length=1, max_length=None)
+        bounded_string = bounded_str(min_length=1, max_length=None)
 
         class Data(BaseModel):
-            value: BoundedString
+            value: bounded_string
 
         long_text = "A" * 1000
         data = Data(value=long_text)
@@ -1160,7 +1152,7 @@ def test_model_response_exclude_none() -> None:
     class UserResponse(BaseModel):
         id: str
         name: str
-        email: Optional[str] = None
+        email: str | None = None
 
     app = Flask(__name__)
     user = UserResponse(id="123", name="John", email=None)
@@ -1214,7 +1206,7 @@ class TestOpenAPI:
 
         class Config(BaseModel):
             name: str
-            description: Optional[str] = None
+            description: str | None = None
 
         schema = generate_openapi_schema(Config)
         assert "properties" in schema
@@ -1225,9 +1217,10 @@ class TestOpenAPI:
     def test_pydantic_to_restx_model(self) -> None:
         """Test converting Pydantic model to Flask-RESTX model."""
         try:
-            from flask_restx import Api, Resource, fields as restx_fields
-            from penguin_security.pydantic.openapi import pydantic_to_restx_model
             from flask import Flask
+            from flask_restx import Api
+
+            from penguin_security.pydantic.openapi import pydantic_to_restx_model
 
             app = Flask(__name__)
             api = Api(app)
