@@ -96,7 +96,7 @@ jobs:
             case "$job" in
               build-react) pkgs="react-libs react-console-version react-form-builder react-login react-sidebar react-hooks" ;;
               build-react-aaa) pkgs="react-aaa" ;;
-              build-python) pkgs="python-crypto python-security python-http python-libs python-licensing python-secrets python-utils" ;;
+              build-python) pkgs="python-crypto python-security python-http python-libs python-licensing python-secrets" ;;
               build-python-utils) pkgs="python-utils" ;;
               build-python-aaa) pkgs="python-aaa" ;;
               build-go) pkgs="go-common go-h3" ;;

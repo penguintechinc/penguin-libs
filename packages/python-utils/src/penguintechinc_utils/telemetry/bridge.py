@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
+from typing import cast
 
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
+from opentelemetry.util.types import Attributes
 
 from ..logging import (
     SANITIZE_ERROR_PLACEHOLDER,
@@ -143,7 +145,7 @@ def _normalize_attribute_value(value: object) -> object:
     return value
 
 
-def _sanitize_attributes(attributes: Mapping[str, object] | None) -> dict[str, object]:
+def _sanitize_attributes(attributes: Mapping[str, object] | None) -> Attributes:
     """Redact sensitive keys/values in a span or event attribute mapping.
 
     Reuses `sanitize_log_data` (the same sanitizer used for logs) so span/event
@@ -153,7 +155,7 @@ def _sanitize_attributes(attributes: Mapping[str, object] | None) -> dict[str, o
     """
     try:
         normalized = {k: _normalize_attribute_value(v) for k, v in (attributes or {}).items()}
-        return sanitize_log_data(normalized)
+        return cast("Attributes", sanitize_log_data(normalized))
     except Exception:
         return {"error": SANITIZE_ERROR_PLACEHOLDER}
 
