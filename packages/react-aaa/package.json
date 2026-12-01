@@ -60,7 +60,7 @@
   },
   "dependencies": {
     "jose": "5.10.0",
-    "zod": "3.25.76"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "6.9.1",
@@ -68,12 +68,12 @@
     "@types/react": "18.3.28",
     "@typescript-eslint/eslint-plugin": "6.21.0",
     "@typescript-eslint/parser": "6.21.0",
-    "@vitest/coverage-v8": "4.1.10",
+    "@vitest/coverage-v8": "4.1.11",
     "eslint": "8.57.1",
     "jsdom": "28.1.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "typescript": "5.9.3",
-    "vitest": "4.1.10"
+    "vitest": "4.1.11"
   }
 }
