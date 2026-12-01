@@ -1,7 +1,6 @@
 """Tests for penguin_libs.h3.exceptions module."""
 
 import pytest
-
 from penguin_libs.h3.exceptions import (
     H3ClientError,
     H3ConfigError,

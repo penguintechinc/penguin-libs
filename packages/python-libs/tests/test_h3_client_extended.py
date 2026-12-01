@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
-
 from penguin_libs.h3.client import H3Client
 from penguin_libs.h3.config import ClientConfig
 from penguin_libs.h3.exceptions import H3ClientError
@@ -222,7 +221,7 @@ class TestH3ClientRequest:
 
         mock_response = MagicMock(spec=httpx.Response)
         with patch.object(client, "request", new_callable=AsyncMock, return_value=mock_response):
-            result = await client.post("/test", json={"key": "val"})
+            await client.post("/test", json={"key": "val"})
             client.request.assert_called_once_with("POST", "/test", json={"key": "val"})
 
     @pytest.mark.asyncio
@@ -232,7 +231,7 @@ class TestH3ClientRequest:
 
         mock_response = MagicMock(spec=httpx.Response)
         with patch.object(client, "request", new_callable=AsyncMock, return_value=mock_response):
-            result = await client.put("/test")
+            await client.put("/test")
             client.request.assert_called_once_with("PUT", "/test")
 
     @pytest.mark.asyncio
@@ -242,7 +241,7 @@ class TestH3ClientRequest:
 
         mock_response = MagicMock(spec=httpx.Response)
         with patch.object(client, "request", new_callable=AsyncMock, return_value=mock_response):
-            result = await client.delete("/test")
+            await client.delete("/test")
             client.request.assert_called_once_with("DELETE", "/test")
 
     @pytest.mark.asyncio

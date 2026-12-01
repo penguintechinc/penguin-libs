@@ -3,7 +3,6 @@
 from unittest.mock import AsyncMock, patch
 
 import pytest
-
 from penguin_libs.h3.client import H3Client
 from penguin_libs.h3.config import ClientConfig
 from penguin_libs.h3.protocol import Protocol

@@ -7,7 +7,6 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 from flask import Flask
-
 from penguin_libs.http.client import (
     CircuitBreakerConfig,
     CircuitState,
@@ -39,7 +38,7 @@ class TestGenerateCorrelationId:
 
 class TestGetCorrelationId:
     def test_from_context_var(self):
-        token = _correlation_id.set("test-id-123")
+        _correlation_id.set("test-id-123")
         try:
             assert get_correlation_id() == "test-id-123"
         finally:
