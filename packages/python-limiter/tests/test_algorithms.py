@@ -12,10 +12,10 @@ from penguin_limiter.algorithms.sliding_window import SlidingWindow
 from penguin_limiter.algorithms.token_bucket import TokenBucket
 from penguin_limiter.storage.memory import MemoryStorage
 
-
 # ---------------------------------------------------------------------------
 # FixedWindow
 # ---------------------------------------------------------------------------
+
 
 class TestFixedWindow:
     def test_first_request_allowed(self) -> None:
@@ -49,17 +49,19 @@ class TestFixedWindow:
         # Different key should still have full budget
         assert algo.is_allowed("ip:2.2.2.2").allowed is True
 
-    def test_storage_error_fails_open(self) -> None:
+    def test_storage_error_propagates_to_caller(self) -> None:
         bad_storage = MagicMock()
         bad_storage.increment.side_effect = ConnectionError("redis down")
         algo = FixedWindow(bad_storage, limit=5, window=60)
-        result = algo.is_allowed("key")
-        assert result.allowed is True  # fail-open
+        # Middleware applies fail_open; the algorithm must not mask the error.
+        with pytest.raises(ConnectionError):
+            algo.is_allowed("key")
 
 
 # ---------------------------------------------------------------------------
 # SlidingWindow
 # ---------------------------------------------------------------------------
+
 
 class TestSlidingWindow:
     def test_within_limit_allowed(self) -> None:
@@ -86,12 +88,13 @@ class TestSlidingWindow:
         assert algo.is_allowed("ip:1.2.3.4").allowed is True
         assert algo.is_allowed("ip:1.2.3.4").allowed is True
 
-    def test_storage_error_fails_open(self) -> None:
+    def test_storage_error_propagates_to_caller(self) -> None:
         bad_storage = MagicMock()
         bad_storage.add_timestamp.side_effect = ConnectionError("redis down")
         algo = SlidingWindow(bad_storage, limit=5, window=60)
-        result = algo.is_allowed("key")
-        assert result.allowed is True
+        # Middleware applies fail_open; the algorithm must not mask the error.
+        with pytest.raises(ConnectionError):
+            algo.is_allowed("key")
 
     def test_reset_after_is_positive_when_denied(self) -> None:
         storage = MemoryStorage()
@@ -105,6 +108,7 @@ class TestSlidingWindow:
 # ---------------------------------------------------------------------------
 # TokenBucket
 # ---------------------------------------------------------------------------
+
 
 class TestTokenBucket:
     def test_first_request_consumes_one_token(self) -> None:
@@ -136,12 +140,13 @@ class TestTokenBucket:
         # Should have ~2 tokens now
         assert algo.is_allowed("k").allowed is True
 
-    def test_storage_error_fails_open(self) -> None:
+    def test_storage_error_propagates_to_caller(self) -> None:
         bad_storage = MagicMock()
         bad_storage.get_token_state.side_effect = ConnectionError("redis down")
         algo = TokenBucket(bad_storage, limit=5, window=60)
-        result = algo.is_allowed("key")
-        assert result.allowed is True
+        # Middleware applies fail_open; the algorithm must not mask the error.
+        with pytest.raises(ConnectionError):
+            algo.is_allowed("key")
 
     def test_reset_after_positive_when_denied(self) -> None:
         storage = MemoryStorage()

@@ -30,7 +30,8 @@ from __future__ import annotations
 
 import functools
 import time
-from typing import Any, Callable, TypeVar
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from ..algorithms import RateLimitResult
 from ..algorithms.fixed_window import FixedWindow
@@ -85,6 +86,7 @@ class FlaskRateLimiter:
     ) -> None:
         if storage is None:
             from ..storage.memory import MemoryStorage
+
             storage = MemoryStorage()
         self._config = config
         self._storage = storage
@@ -112,7 +114,7 @@ class FlaskRateLimiter:
             from flask import abort, request
         except ImportError:
             try:
-                from quart import abort, request  # type: ignore[no-reattr]
+                from quart import abort, request  # type: ignore[no-redef,assignment,unused-ignore]
             except ImportError:
                 return None
 
@@ -138,8 +140,7 @@ class FlaskRateLimiter:
             abort(503)
 
         if not result.allowed:
-            response = abort(429)
-            return response
+            abort(429)
 
         return None
 
@@ -168,21 +169,22 @@ class FlaskRateLimiter:
             fail_open=self._config.fail_open,
             add_headers=self._config.add_headers,
             skip_private_ips=(
-                skip_private_ips
-                if skip_private_ips is not None
-                else self._config.skip_private_ips
+                skip_private_ips if skip_private_ips is not None else self._config.skip_private_ips
             ),
         )
         route_algo = _build_algorithm(route_config, self._storage)
         effective_key_func = key_func or self._key_func
 
         def decorator(fn: F) -> F:
+            # Namespace per route so route counters never share the global key.
+            route_prefix = f"{route_config.key_prefix}:{fn.__module__}.{fn.__qualname__}"
+
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
                 try:
                     from flask import abort, request
                 except ImportError:
-                    from quart import abort, request  # type: ignore[no-reattr]
+                    from quart import abort, request  # type: ignore[no-redef,assignment,unused-ignore]
 
                 # Private-IP bypass for this route
                 if route_config.skip_private_ips:
@@ -192,9 +194,9 @@ class FlaskRateLimiter:
                     do_limit, client_ip = should_rate_limit(xff, xri, ra)
                     if not do_limit:
                         return fn(*args, **kwargs)
-                    key = f"{route_config.key_prefix}:{client_ip}"
+                    key = f"{route_prefix}:{client_ip}"
                 else:
-                    key = f"{route_config.key_prefix}:{effective_key_func(request)}"
+                    key = f"{route_prefix}:{effective_key_func(request)}"
 
                 try:
                     result = route_algo.is_allowed(key)

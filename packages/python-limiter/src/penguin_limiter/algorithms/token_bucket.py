@@ -11,10 +11,13 @@ immediately, then is throttled to the steady-state rate.
 
 from __future__ import annotations
 
+import logging
 import time
 
 from ..algorithms import RateLimitResult
 from ..storage import RateLimitStorage
+
+logger = logging.getLogger(__name__)
 
 
 class TokenBucket:
@@ -42,16 +45,9 @@ class TokenBucket:
     def is_allowed(self, key: str) -> RateLimitResult:
         """Consume one token and return whether the bucket had capacity."""
         now = time.time()
-        try:
-            tokens, last_refill = self._storage.get_token_state(key)
-        except Exception:
-            return RateLimitResult(
-                allowed=True,
-                limit=self._limit,
-                remaining=self._limit,
-                reset_after=0.0,
-                current_count=0,
-            )
+        # Storage errors propagate: the middleware applies config.fail_open,
+        # so a down backend is never silently treated as 'allowed'.
+        tokens, last_refill = self._storage.get_token_state(key)
 
         if tokens < 0:
             # First request — start with a full bucket
@@ -78,7 +74,8 @@ class TokenBucket:
         try:
             self._storage.set_token_state(key, tokens, now, self._window * 2)
         except Exception:
-            pass  # fail-open: don't deny if we can't persist state
+            # fail-open: don't deny if we can't persist state
+            logger.debug("token state persist failed; failing open", exc_info=True)
 
         return RateLimitResult(
             allowed=allowed,
