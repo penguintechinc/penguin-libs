@@ -121,7 +121,7 @@ class SmtpTransport:
     # Transport interface
     # ------------------------------------------------------------------
 
-    def send(self, message: "EmailMessage") -> SendResult:
+    def send(self, message: EmailMessage) -> SendResult:
         """Send *message* via SMTP.
 
         Emits :class:`InsecureConnectionWarning` on every call when
@@ -137,9 +137,7 @@ class SmtpTransport:
 
         try:
             mime = self._build_mime(message)
-            all_recipients = (
-                message.recipients + message.cc_recipients + message.bcc_recipients
-            )
+            all_recipients = message.recipients + message.cc_recipients + message.bcc_recipients
 
             with self._connect() as conn:
                 if self._username and self._password:
@@ -187,7 +185,7 @@ class SmtpTransport:
                 conn.starttls(context=self._ssl_context)
         return conn
 
-    def _build_mime(self, message: "EmailMessage") -> MIMEMultipart:
+    def _build_mime(self, message: EmailMessage) -> MIMEMultipart:
         """Construct the MIME message tree."""
         inline = [a for a in message.attachments if a.cid is not None]
         regular = [a for a in message.attachments if a.cid is None]
