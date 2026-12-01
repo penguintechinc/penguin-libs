@@ -74,9 +74,43 @@ fn expand(args: ToolArgs, function: ItemFn) -> syn::Result<proc_macro2::TokenStr
     let missing =
         |what: &str| syn::Error::new(span, format!("#[tool] requires `{what} = \"...\"`"));
     let name = args.name.ok_or_else(|| missing("name"))?;
+    if !valid_name(&name.value()) {
+        return Err(syn::Error::new_spanned(
+            &name,
+            "invalid tool name: must match [a-z][a-z0-9_.-]{0,63}",
+        ));
+    }
     let version = args.version.ok_or_else(|| missing("version"))?;
+    if !valid_version(&version.value()) {
+        return Err(syn::Error::new_spanned(
+            &version,
+            "invalid tool version: must be major.minor.patch",
+        ));
+    }
     let description = args.description.ok_or_else(|| missing("description"))?;
+    let desc_val = description.value();
+    if desc_val.is_empty() || desc_val.len() > 1024 {
+        return Err(syn::Error::new_spanned(
+            &description,
+            "description must be 1..=1024 bytes",
+        ));
+    }
     let effect_lit = args.effect.ok_or_else(|| missing("effect"))?;
+
+    let mut seen_caps = Vec::with_capacity(args.capabilities.len());
+    for cap in &args.capabilities {
+        let val = cap.value();
+        if !valid_capability(&val) {
+            return Err(syn::Error::new_spanned(
+                cap,
+                "invalid capability id: must be a namespaced ns:name",
+            ));
+        }
+        if seen_caps.contains(&val) {
+            return Err(syn::Error::new_spanned(cap, "duplicate capability id"));
+        }
+        seen_caps.push(val);
+    }
 
     let effect = match effect_lit.value().as_str() {
         "read" => quote!(::penguin_tools_sdk::Effect::Read),
@@ -160,4 +194,47 @@ fn result_ok_type(function: &ItemFn) -> syn::Result<Type> {
         Some(GenericArgument::Type(ok)) => Ok(ok.clone()),
         _ => Err(bad(ty)),
     }
+}
+
+fn valid_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    name.len() <= 64
+        && first.is_ascii_lowercase()
+        && chars
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | '-'))
+}
+
+fn valid_version(version: &str) -> bool {
+    let parts: Vec<&str> = version.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && p.chars().all(|c| c.is_ascii_digit())
+                && (p.len() == 1 || !p.starts_with('0'))
+        })
+}
+
+fn valid_capability(cap: &str) -> bool {
+    let mut halves = cap.split(':');
+    let (Some(ns), Some(name), None) = (halves.next(), halves.next(), halves.next()) else {
+        return false;
+    };
+    segment_ok(ns, false) && segment_ok(name, true)
+}
+
+fn segment_ok(seg: &str, allow_dot_underscore: bool) -> bool {
+    let mut chars = seg.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    first.is_ascii_lowercase()
+        && chars.all(|c| {
+            c.is_ascii_lowercase()
+                || c.is_ascii_digit()
+                || c == '-'
+                || (allow_dot_underscore && matches!(c, '.' | '_'))
+        })
 }

@@ -1,0 +1,13 @@
+error: invalid capability id: must be a namespaced ns:name
+  --> tests/ui/bad_capability.rs:20:21
+   |
+20 |     capabilities = ["http"]
+   |                     ^^^^^^
+
+warning: unused import: `ToolFailure`
+ --> tests/ui/bad_capability.rs:1:31
+  |
+1 | use penguin_tools_sdk::{tool, ToolFailure};
+  |                               ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

@@ -1,0 +1,13 @@
+error: invalid tool version: must be major.minor.patch
+  --> tests/ui/bad_version.rs:17:15
+   |
+17 |     version = "01.0.0",
+   |               ^^^^^^^^
+
+warning: unused import: `ToolFailure`
+ --> tests/ui/bad_version.rs:1:31
+  |
+1 | use penguin_tools_sdk::{tool, ToolFailure};
+  |                               ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
