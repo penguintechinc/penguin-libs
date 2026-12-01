@@ -47,6 +47,7 @@ jobs:
         id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
           REF: ${{ github.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -56,6 +57,12 @@ jobs:
           run_all=false
           changed_pkgs=""
           push_pkg=""
+          rel_pkg=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            case "${BASE_REF:-}" in
+              release/*) rel_pkg="$(printf '%s' "$BASE_REF" | cut -d/ -f2)" ;;
+            esac
+          fi
           if [ "$EVENT_NAME" = "pull_request" ]; then
             changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
             if [ -z "$changed" ]; then echo "::error::empty diff on pull_request"; exit 1; fi
@@ -113,7 +120,19 @@ jobs:
               *) echo "::error::no package map for $job"; exit 1 ;;
             esac
             hit=false
-            if [ "$run_all" = true ]; then
+            if [ -n "$rel_pkg" ]; then
+              if [ "$run_all" = true ]; then
+                for p in $pkgs; do
+                  if [ "$p" = "$rel_pkg" ]; then hit=true; fi
+                done
+              else
+                for p in $pkgs; do
+                  if [ "$p" = "$rel_pkg" ]; then
+                    case " $changed_pkgs " in *" $p "*) hit=true ;; esac
+                  fi
+                done
+              fi
+            elif [ "$run_all" = true ]; then
               hit=true
             elif [ "$EVENT_NAME" = "pull_request" ]; then
               for p in $pkgs; do
