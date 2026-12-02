@@ -123,10 +123,16 @@ jobs:
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_FULL: ${{ github.ref }}
         run: |
           set -euo pipefail
           if [ "$REF_TYPE" != "tag" ]; then
-            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            # Fail closed: manual (workflow_dispatch) publishes are only allowed from main.
+            if [ "$GITHUB_REF_FULL" != "refs/heads/main" ]; then
+              echo "::error::non-tag publish must run from refs/heads/main (got '$GITHUB_REF_FULL'); refusing to publish with NPM_TOKEN"
+              exit 1
+            fi
+            echo "Non-tag run on refs/heads/main; ancestry trivially satisfied"
             exit 0
           fi
           git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
@@ -640,10 +646,16 @@ jobs:
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_FULL: ${{ github.ref }}
         run: |
           set -euo pipefail
           if [ "$REF_TYPE" != "tag" ]; then
-            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            # Fail closed: manual (workflow_dispatch) publishes are only allowed from main.
+            if [ "$GITHUB_REF_FULL" != "refs/heads/main" ]; then
+              echo "::error::non-tag publish must run from refs/heads/main (got '$GITHUB_REF_FULL'); refusing to publish with NPM_TOKEN"
+              exit 1
+            fi
+            echo "Non-tag run on refs/heads/main; ancestry trivially satisfied"
             exit 0
           fi
           git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
@@ -766,10 +778,16 @@ jobs:
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_FULL: ${{ github.ref }}
         run: |
           set -euo pipefail
           if [ "$REF_TYPE" != "tag" ]; then
-            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            # Fail closed: manual (workflow_dispatch) publishes are only allowed from main.
+            if [ "$GITHUB_REF_FULL" != "refs/heads/main" ]; then
+              echo "::error::non-tag publish must run from refs/heads/main (got '$GITHUB_REF_FULL'); refusing to publish with NPM_TOKEN"
+              exit 1
+            fi
+            echo "Non-tag run on refs/heads/main; ancestry trivially satisfied"
             exit 0
           fi
           git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
@@ -1361,10 +1379,16 @@ jobs:
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_FULL: ${{ github.ref }}
         run: |
           set -euo pipefail
           if [ "$REF_TYPE" != "tag" ]; then
-            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            # Fail closed: manual (workflow_dispatch) publishes are only allowed from main.
+            if [ "$GITHUB_REF_FULL" != "refs/heads/main" ]; then
+              echo "::error::non-tag publish must run from refs/heads/main (got '$GITHUB_REF_FULL'); refusing to publish with NPM_TOKEN"
+              exit 1
+            fi
+            echo "Non-tag run on refs/heads/main; ancestry trivially satisfied"
             exit 0
           fi
           git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
@@ -1443,10 +1467,16 @@ jobs:
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_FULL: ${{ github.ref }}
         run: |
           set -euo pipefail
           if [ "$REF_TYPE" != "tag" ]; then
-            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            # Fail closed: manual (workflow_dispatch) publishes are only allowed from main.
+            if [ "$GITHUB_REF_FULL" != "refs/heads/main" ]; then
+              echo "::error::non-tag publish must run from refs/heads/main (got '$GITHUB_REF_FULL'); refusing to publish with NPM_TOKEN"
+              exit 1
+            fi
+            echo "Non-tag run on refs/heads/main; ancestry trivially satisfied"
             exit 0
           fi
           git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
@@ -1525,10 +1555,16 @@ jobs:
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_FULL: ${{ github.ref }}
         run: |
           set -euo pipefail
           if [ "$REF_TYPE" != "tag" ]; then
-            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            # Fail closed: manual (workflow_dispatch) publishes are only allowed from main.
+            if [ "$GITHUB_REF_FULL" != "refs/heads/main" ]; then
+              echo "::error::non-tag publish must run from refs/heads/main (got '$GITHUB_REF_FULL'); refusing to publish with NPM_TOKEN"
+              exit 1
+            fi
+            echo "Non-tag run on refs/heads/main; ancestry trivially satisfied"
             exit 0
           fi
           git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
@@ -1607,10 +1643,16 @@ jobs:
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_FULL: ${{ github.ref }}
         run: |
           set -euo pipefail
           if [ "$REF_TYPE" != "tag" ]; then
-            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            # Fail closed: manual (workflow_dispatch) publishes are only allowed from main.
+            if [ "$GITHUB_REF_FULL" != "refs/heads/main" ]; then
+              echo "::error::non-tag publish must run from refs/heads/main (got '$GITHUB_REF_FULL'); refusing to publish with NPM_TOKEN"
+              exit 1
+            fi
+            echo "Non-tag run on refs/heads/main; ancestry trivially satisfied"
             exit 0
           fi
           git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
@@ -1689,10 +1731,16 @@ jobs:
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_FULL: ${{ github.ref }}
         run: |
           set -euo pipefail
           if [ "$REF_TYPE" != "tag" ]; then
-            echo "Not a tag run ($REF_TYPE '$REF_NAME'); ancestry check skipped (tag-version step enforces tag refs)"
+            # Fail closed: manual (workflow_dispatch) publishes are only allowed from main.
+            if [ "$GITHUB_REF_FULL" != "refs/heads/main" ]; then
+              echo "::error::non-tag publish must run from refs/heads/main (got '$GITHUB_REF_FULL'); refusing to publish with NPM_TOKEN"
+              exit 1
+            fi
+            echo "Non-tag run on refs/heads/main; ancestry trivially satisfied"
             exit 0
           fi
           git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
