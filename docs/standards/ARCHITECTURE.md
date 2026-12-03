@@ -151,7 +151,7 @@ Flask ──────→ PostgreSQL     [PyDAL connections]
 ### Step 1: One Command to Rule Them All
 
 ```bash
-kubectl apply --context local-alpha -k k8s/kustomize/overlays/alpha
+kubectl apply --context dal2alpha -k k8s/kustomize/overlays/alpha
 ```
 
 This deploys all three services, database, and everything you need to the local Kubernetes cluster.
@@ -166,7 +166,7 @@ This deploys all three services, database, and everything you need to the local 
 ### Step 2: Port-Forward to Your Browser
 
 ```bash
-kubectl port-forward --context local-alpha svc/webui 3000:80
+kubectl port-forward --context dal2alpha svc/webui 3000:80
 ```
 
 Then open `http://localhost:3000`
@@ -182,7 +182,7 @@ You're in! The WebUI is serving. Behind the scenes:
 
 ```bash
 # Port-forward to Flask backend
-kubectl port-forward --context local-alpha svc/flask-backend 5000:5000 &
+kubectl port-forward --context dal2alpha svc/flask-backend 5000:5000 &
 
 # Login and get a token
 curl -X POST http://localhost:5000/api/v1/auth/login \
@@ -381,7 +381,7 @@ Edit the resource limits in your Kustomize overlay or Helm values:
 
 ```bash
 # Patch resource limits on a running deployment
-kubectl --context local-alpha patch deployment flask-backend -n myapp \
+kubectl --context dal2alpha patch deployment flask-backend -n myapp \
   -p '{"spec":{"template":{"spec":{"containers":[{"name":"flask-backend","resources":{"requests":{"cpu":"500m","memory":"512Mi"},"limits":{"cpu":"2","memory":"2Gi"}}}]}}}}'
 ```
 
@@ -405,7 +405,7 @@ Scale your deployments in Kubernetes:
 
 ```bash
 # Scale Flask backend to 3 replicas
-kubectl scale --context local-alpha deployment flask-backend --replicas=3 -n myapp
+kubectl scale --context dal2alpha deployment flask-backend --replicas=3 -n myapp
 
 # Or edit the Kustomize overlay
 # k8s/kustomize/overlays/alpha/kustomization.yaml
@@ -421,7 +421,7 @@ patches:
 
 Then apply:
 ```bash
-kubectl apply --context local-alpha -k k8s/kustomize/overlays/alpha
+kubectl apply --context dal2alpha -k k8s/kustomize/overlays/alpha
 ```
 
 ### Caching Layer (Redis)

@@ -8,7 +8,6 @@ This is a multi-language monorepo containing shared libraries for:
 - JavaScript/TypeScript (react-libs)
 - Python (python-libs, python-licensing, python-secrets, python-utils)
 - Go (go-common, go-h3)
-- Flutter/Dart (flutter_libs)
 
 ## Version Management
 
@@ -50,7 +49,6 @@ packages/go-common: → new version     ❌ (no changes, don't bump)
 2. Update version in that package's metadata file:
    - `package.json` for JavaScript/TypeScript
    - `pyproject.toml` for Python
-   - `pubspec.yaml` for Flutter
    - Go uses git tags directly
 3. Commit with descriptive message mentioning which package changed
 4. Create tag if needed: `{package}-v{version}` or `v{version}` for multi-package releases
@@ -68,7 +66,6 @@ packages/go-common: → new version     ❌ (no changes, don't bump)
 | python-utils | PyPI | penguin-utils | Planned |
 | go-common | GitHub (go get) | N/A - direct import | Active |
 | go-h3 | GitHub (go get) | N/A - direct import | Active |
-| flutter_libs | pub.dev | flutter_libs | Planned |
 
 ### Publishing Workflow
 
@@ -78,7 +75,6 @@ packages/go-common: → new version     ❌ (no changes, don't bump)
   - npm: GitHub token (automatic)
   - PyPI: API token (stored in secrets)
   - Go: No publishing needed (direct import)
-  - Flutter: pub.dev credentials (when configured)
 
 ## Development Practices
 

@@ -63,9 +63,7 @@ All published to **public npm** (npmjs.com) under the `@penguintechinc` scope.
 
 ### Flutter/Dart
 
-| Package | Version | Install |
-|---------|---------|---------|
-| `flutter_libs` | [![pub](https://img.shields.io/pub/v/flutter_libs)](https://pub.dev/packages/flutter_libs) | Add to `pubspec.yaml` (see Installation) |
+Flutter libraries moved to [penguinm](https://github.com/penguintechinc/penguinm) — `packages/penguin_core`.
 
 **Note**: `penguin-email` and `penguin-limiter` are standalone packages for SMTP and API rate limiting respectively. They are not bundled in the transition `penguin-libs` package — install them directly.
 
@@ -115,18 +113,6 @@ Go packages are consumed directly from the repository:
 # Install Go packages
 go get github.com/penguintechinc/penguin-libs/packages/go-common
 go get github.com/penguintechinc/penguin-libs/packages/go-h3
-```
-
-### Flutter/Dart Packages
-
-Add to your `pubspec.yaml`:
-
-```yaml
-dependencies:
-  flutter_libs:
-    git:
-      url: https://github.com/penguintechinc/penguin-libs.git
-      path: packages/flutter_libs
 ```
 
 ## Usage
@@ -224,7 +210,6 @@ git tag penguin-libs-v0.1.0
 git tag penguin-licensing-v0.1.0
 git tag penguin-secrets-v0.1.0
 git tag penguin-utils-v0.1.0
-git tag flutter-libs-v0.1.0
 
 # Push tags to trigger publishing
 git push origin --tags
@@ -246,7 +231,6 @@ penguin-libs/
 │   ├── python-utils/        # penguin-utils (PyPI)
 │   ├── go-common/           # Go module (via go get)
 │   ├── go-h3/               # Go module (via go get)
-│   └── flutter_libs/        # Flutter package (pub.dev)
 ├── .github/
 │   └── workflows/
 │       ├── ci.yml           # Continuous integration (tests, lint)

@@ -19,7 +19,7 @@ We use **three separate K8s clusters** — one per environment. Each has its own
 
 | Environment | Cluster | Context | Namespace | Deploy Method |
 |-------------|---------|---------|-----------|---------------|
-| **Alpha** (local) | MicroK8s on your machine | `local-alpha` | `{product}` | Kustomize |
+| **Alpha** (shared) | Shared dal2alpha cluster, deployed via CI only | `dal2alpha` | `{product}` | Kustomize |
 | **Beta** (shared dev) | Remote dal2 cluster | `dal2-beta` | `{product}` | Helm |
 | **Prod** (production) | Per-repo production cluster | `{repo}-prod` | `{product}` | Helm |
 
@@ -27,7 +27,7 @@ We use **three separate K8s clusters** — one per environment. Each has its own
 
 ```bash
 # ✅ CORRECT
-kubectl --context local-alpha get pods -n myapp
+kubectl --context dal2alpha get pods -n myapp
 kubectl --context dal2-beta get pods -n myapp
 
 # ❌ WRONG — don't append -alpha, -beta, -dev, etc.
@@ -58,10 +58,10 @@ docker build -t localhost:32000/flask-backend:latest ./services/flask-backend
 docker push localhost:32000/flask-backend:latest
 
 # Deploy via Kustomize (always pass --context)
-kubectl apply --context local-alpha -k k8s/kustomize/overlays/alpha
+kubectl apply --context dal2alpha -k k8s/kustomize/overlays/alpha
 
 # Watch pods come up
-kubectl --context local-alpha get pods -n myapp --watch
+kubectl --context dal2alpha get pods -n myapp --watch
 ```
 
 > Other options: Docker Desktop K8s (Mac/Windows), Podman Desktop (cross-platform)
@@ -102,10 +102,10 @@ docker build -t localhost:32000/myapp:latest ./services/myapp
 docker push localhost:32000/myapp:latest
 
 # Deploy via Kustomize (namespace = product name, no -alpha suffix)
-kubectl apply --context local-alpha -k k8s/kustomize/overlays/alpha
+kubectl apply --context dal2alpha -k k8s/kustomize/overlays/alpha
 
 # Check it worked (always pass --context)
-kubectl --context local-alpha get pods -n myapp
+kubectl --context dal2alpha get pods -n myapp
 ```
 
 **3. Deploy to beta (uses CI-built images from ghcr.io):**
@@ -201,7 +201,7 @@ Beta and prod clusters need a credential to pull from `ghcr.io`. Run this once p
 ./scripts/setup-ghcr-pull-secret.sh --context dal2-beta --namespace myapp
 
 # Or on local alpha (if testing ghcr.io images there)
-./scripts/setup-ghcr-pull-secret.sh --context local-alpha --namespace myapp
+./scripts/setup-ghcr-pull-secret.sh --context dal2alpha --namespace myapp
 ```
 
 This creates a `ghcr-pull-secret` Kubernetes secret. Your Helm values must reference it:
@@ -587,7 +587,7 @@ kubectl --context {context} rollout history deployment/myapp -n myapp
 
 **Check pod status at a glance:**
 ```bash
-# Replace {context} with local-alpha, dal2-beta, or {repo}-prod
+# Replace {context} with dal2alpha, dal2-beta, or {repo}-prod
 kubectl --context {context} get pods -n myapp
 kubectl --context {context} get pods -n myapp -o wide
 ```
@@ -675,7 +675,7 @@ helm install myapp ./k8s/helm --dry-run --debug  # Mock deploy
 
 | Task | Command |
 |------|---------|
-| Deploy to alpha | `kubectl apply --context local-alpha -k k8s/kustomize/overlays/alpha` |
+| Deploy to alpha | `kubectl apply --context dal2alpha -k k8s/kustomize/overlays/alpha` |
 | Deploy to beta | `./scripts/deploy-beta.sh` |
 | Deploy to prod | `helm upgrade --install myapp ./k8s/helm --kube-context {repo}-prod --namespace myapp --values ./k8s/helm/values-prod.yaml` |
 | Update prod | `helm upgrade myapp ./k8s/helm --kube-context {repo}-prod --namespace myapp --values ./k8s/helm/values-prod.yaml` |

@@ -65,14 +65,6 @@ temp/
 .TODO
 .worktrees/
 
-# Flutter / Dart
-.dart_tool/
-.packages
-pubspec.lock
-*.g.dart
-.flutter-plugins
-.flutter-plugins-dependencies
-
 # Package management
 *.egg-info/
 .coverage
