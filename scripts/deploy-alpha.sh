@@ -16,7 +16,7 @@
 #   --help                Show this help message
 #
 # Environment:
-#   KUBE_CONTEXT          Kubernetes context (default: local-alpha)
+#   KUBE_CONTEXT          Kubernetes context (default: dal2alpha)
 #   NAMESPACE             Target namespace (default: penguin-libs-alpha)
 #   APP_HOST              Application hostname (default: penguin-libs.localhost.local)
 #
@@ -35,7 +35,7 @@ readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly PROJECT_ROOT="$(dirname "${SCRIPT_DIR}")"
 
 readonly APP_NAME="${APP_NAME:-penguin-libs}"
-readonly KUBE_CONTEXT="${KUBE_CONTEXT:-local-alpha}"
+readonly KUBE_CONTEXT="${KUBE_CONTEXT:-dal2alpha}"
 readonly NAMESPACE="${NAMESPACE:-penguin-libs-alpha}"
 readonly APP_HOST="${APP_HOST:-penguin-libs.localhost.local}"
 readonly OVERLAY_PATH="${OVERLAY_PATH:-k8s/kustomize/overlays/alpha}"

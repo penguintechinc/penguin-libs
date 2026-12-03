@@ -17,7 +17,7 @@ echo "Chart location: $HELM_DIR"
 helm upgrade --install "$PROJECT_NAME" "$HELM_DIR" \
     --namespace "$NAMESPACE" \
     --create-namespace \
-    --kube-context local-alpha \
+    --kube-context dal2alpha \
     --values "$HELM_DIR/values.yaml" \
     --values "$HELM_DIR/alpha.yml" \
     --wait \
