@@ -40,7 +40,6 @@ All 32 published artifacts in the penguin-libs monorepo are configured for autom
 | 27 | go-numa | GitHub (go get) | github.com/.../go-numa | `go-numa-v*` | `validate-go-split` | 🔜 Pending first publish |
 | 28 | go-xdp | GitHub (go get) | github.com/.../go-xdp | `go-xdp-v*` | `validate-go-split` | 🔜 Pending first publish |
 | 29 | go-dal | GitHub (go get) | github.com/.../go-dal | `go-dal-v*` | `validate-go-split` | 🔜 Pending first publish |
-| 30 | flutter_libs | pub.dev | flutter_libs | `flutter-libs-v*` | `publish-flutter-libs` | ✅ Configured (dry-run) |
 | 31 | rust-rpc (penguin-rpc) | crates.io | penguin-rpc | `rust-rpc-v*` | `publish-rust-rpc` | 🔜 Pending first publish |
 | 32 | rust-rpc (penguin-h3-tower) | crates.io | penguin-h3-tower | `rust-rpc-v*` | `publish-rust-rpc` | 🔜 Pending first publish |
 
@@ -192,15 +191,6 @@ GitHub UI: **Actions → Publish Packages → Run workflow → Select package**
 - `github.com/penguintechinc/penguin-libs/packages/go-xdp` ← **NEW**
 - `github.com/penguintechinc/penguin-libs/packages/go-dal` ← **NEW**
 
-### pub.dev (Flutter)
-
-- **Status**: Dry-run only (not yet published)
-- **Requires**: pub.dev credentials configuration
-- **Workflow ready**: Remove `--dry-run` flag when credentials are added
-
-**Packages:**
-- `flutter_libs`
-
 ## Verification
 
 To verify the changes:
@@ -236,13 +226,6 @@ gh workflow run publish.yml -f package=python-utils
    ```bash
    pip install penguin-utils
    ```
-
-### For flutter_libs (Future)
-
-1. Configure pub.dev credentials in GitHub Secrets
-2. Update workflow to use credentials
-3. Remove `--dry-run` flag
-4. Publish first version
 
 ## Monitoring
 

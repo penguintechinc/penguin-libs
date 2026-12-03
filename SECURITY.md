@@ -35,7 +35,6 @@ This security policy applies to:
 - All packages published by Penguin Tech under the `@penguintechinc/` npm scope
 - All Python packages published to PyPI (penguin-*, etc.)
 - All Go modules published from this repository
-- All Dart/Flutter packages published to pub.dev
 
 ## Disclaimer
 
