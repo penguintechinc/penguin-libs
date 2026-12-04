@@ -223,7 +223,12 @@ class TestGmailTransportFromConfig:
 
             with pytest.raises(ImportError, match="gmail"):
                 GmailTransport.from_config(
-                    {"client_id": "x", "client_secret": "x", "refresh_token": "x", "sender_email": "x"}
+                    {
+                        "client_id": "x",
+                        "client_secret": "x",
+                        "refresh_token": "x",
+                        "sender_email": "x",
+                    }
                 )
         finally:
             gm_mod.Credentials = original
