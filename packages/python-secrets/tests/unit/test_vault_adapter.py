@@ -6,7 +6,7 @@ from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
-from hvac.exceptions import InvalidPath, Unauthorized, VaultError, VaultDown
+from hvac.exceptions import InvalidPath, Unauthorized, VaultDown, VaultError
 
 from penguin_sal.adapters.vault import VaultAdapter
 from penguin_sal.core.exceptions import (
@@ -71,9 +71,7 @@ class TestVaultAdapterInit:
         url = adapter._build_url()
         assert url == "https://vault.example.com:8200"
 
-    def test_build_url_custom_port(
-        self, config: ConnectionConfig
-    ) -> None:
+    def test_build_url_custom_port(self, config: ConnectionConfig) -> None:
         """Test URL with custom port."""
         config.port = 9200
         adapter = VaultAdapter(config)
@@ -97,9 +95,7 @@ class TestVaultAdapterAuth:
         assert adapter.client.token == "test-token"
         adapter.client.is_authenticated.assert_called_once()
 
-    def test_authenticate_with_token_from_params(
-        self, config: ConnectionConfig
-    ) -> None:
+    def test_authenticate_with_token_from_params(self, config: ConnectionConfig) -> None:
         """Test token auth from params."""
         config.password = None
         config.params["token"] = "param-token"
@@ -120,9 +116,7 @@ class TestVaultAdapterAuth:
         )
         adapter = VaultAdapter(config)
         adapter.client = MagicMock()
-        adapter.client.auth.approle.login.return_value = {
-            "auth": {"client_token": "role-token"}
-        }
+        adapter.client.auth.approle.login.return_value = {"auth": {"client_token": "role-token"}}
         adapter.authenticate()
         assert adapter.client.token == "role-token"
         adapter.client.auth.approle.login.assert_called_once_with(
@@ -130,9 +124,7 @@ class TestVaultAdapterAuth:
             secret_id="test-secret",
         )
 
-    def test_authenticate_no_credentials(
-        self, config: ConnectionConfig
-    ) -> None:
+    def test_authenticate_no_credentials(self, config: ConnectionConfig) -> None:
         """Test auth failure when no credentials."""
         config.password = None
         config.params = {}
@@ -205,18 +197,14 @@ class TestVaultAdapterGet:
         adapter = VaultAdapter(config)
         adapter.client = MagicMock()
         adapter._connected = True
-        adapter.client.secrets.kv.v1.read_secret_version.return_value = {
-            "data": {"password": "secret123"}
-        }
+        adapter.client.secrets.kv.v1.read_secret.return_value = {"data": {"password": "secret123"}}
         secret = adapter.get("admin/password")
         assert secret.key == "admin/password"
         assert secret.value == {"password": "secret123"}
 
     def test_get_not_found(self, adapter: VaultAdapter) -> None:
         """Test get raises SecretNotFoundError."""
-        adapter.client.secrets.kv.v2.read_secret_version.side_effect = InvalidPath(
-            ""
-        )
+        adapter.client.secrets.kv.v2.read_secret_version.side_effect = InvalidPath("")
         with pytest.raises(SecretNotFoundError) as exc:
             adapter.get("missing/secret")
         assert exc.value.key == "missing/secret"
@@ -284,7 +272,7 @@ class TestVaultAdapterSet:
                 }
             }
         }
-        secret = adapter.set("api/key", "abc123xyz")
+        adapter.set("api/key", "abc123xyz")
         call_kwargs = adapter.client.secrets.kv.v2.create_or_update_secret.call_args[1]
         assert call_kwargs["secret"] == {"value": "abc123xyz"}
 
@@ -300,8 +288,8 @@ class TestVaultAdapterSet:
 
     def test_set_authorization_error(self, adapter: VaultAdapter) -> None:
         """Test set raises BackendError on auth failure."""
-        adapter.client.secrets.kv.v2.create_or_update_secret.side_effect = (
-            Unauthorized("Permission denied")
+        adapter.client.secrets.kv.v2.create_or_update_secret.side_effect = Unauthorized(
+            "Permission denied"
         )
         with pytest.raises(BackendError):
             adapter.set("protected/secret", "value")
@@ -319,9 +307,7 @@ class TestVaultAdapterDelete:
 
     def test_delete_kv2_success(self, adapter: VaultAdapter) -> None:
         """Test successful KV v2 deletion."""
-        adapter.client.secrets.kv.v2.delete_metadata_and_all_versions.return_value = (
-            None
-        )
+        adapter.client.secrets.kv.v2.delete_metadata_and_all_versions.return_value = None
         result = adapter.delete("app/secret")
         assert result is True
         adapter.client.secrets.kv.v2.delete_metadata_and_all_versions.assert_called_once()
@@ -334,20 +320,18 @@ class TestVaultAdapterDelete:
         adapter._connected = True
         result = adapter.delete("app/secret")
         assert result is True
-        adapter.client.secrets.kv.v1.delete_secret_version.assert_called_once()
+        adapter.client.secrets.kv.v1.delete_secret.assert_called_once()
 
     def test_delete_not_found(self, adapter: VaultAdapter) -> None:
         """Test delete returns False for missing secret."""
-        adapter.client.secrets.kv.v2.delete_metadata_and_all_versions.side_effect = (
-            InvalidPath("")
-        )
+        adapter.client.secrets.kv.v2.delete_metadata_and_all_versions.side_effect = InvalidPath("")
         result = adapter.delete("missing/secret")
         assert result is False
 
     def test_delete_authorization_error(self, adapter: VaultAdapter) -> None:
         """Test delete raises BackendError on auth failure."""
-        adapter.client.secrets.kv.v2.delete_metadata_and_all_versions.side_effect = (
-            Unauthorized("Permission denied")
+        adapter.client.secrets.kv.v2.delete_metadata_and_all_versions.side_effect = Unauthorized(
+            "Permission denied"
         )
         with pytest.raises(BackendError):
             adapter.delete("protected/secret")
@@ -406,9 +390,7 @@ class TestVaultAdapterList:
 
     def test_list_authorization_error(self, adapter: VaultAdapter) -> None:
         """Test list raises BackendError on auth failure."""
-        adapter.client.secrets.kv.v2.list_secrets.side_effect = Unauthorized(
-            "Permission denied"
-        )
+        adapter.client.secrets.kv.v2.list_secrets.side_effect = Unauthorized("Permission denied")
         with pytest.raises(BackendError):
             adapter.list("protected/")
 
@@ -450,9 +432,7 @@ class TestVaultAdapterExists:
 
     def test_exists_handles_errors(self, adapter: VaultAdapter) -> None:
         """Test exists handles unexpected errors."""
-        adapter.client.secrets.kv.v2.read_secret_version.side_effect = Exception(
-            "Unexpected error"
-        )
+        adapter.client.secrets.kv.v2.read_secret_version.side_effect = Exception("Unexpected error")
         assert adapter.exists("test/secret") is False
 
 
