@@ -1,0 +1,13 @@
+error: invalid tool name: must match [a-z][a-z0-9_.-]{0,63}
+  --> tests/ui/bad_name.rs:16:12
+   |
+16 |     name = "BadName",
+   |            ^^^^^^^^^
+
+warning: unused import: `ToolFailure`
+ --> tests/ui/bad_name.rs:1:31
+  |
+1 | use penguin_tools_sdk::{tool, ToolFailure};
+  |                               ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

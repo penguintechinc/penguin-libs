@@ -1,0 +1,13 @@
+error: duplicate capability id
+  --> tests/ui/duplicate_capability.rs:20:37
+   |
+20 |     capabilities = ["penguin:http", "penguin:http"]
+   |                                     ^^^^^^^^^^^^^^
+
+warning: unused import: `ToolFailure`
+ --> tests/ui/duplicate_capability.rs:1:31
+  |
+1 | use penguin_tools_sdk::{tool, ToolFailure};
+  |                               ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

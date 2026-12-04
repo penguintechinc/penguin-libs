@@ -1,0 +1,13 @@
+error: description must be 1..=1024 bytes
+  --> tests/ui/bad_description.rs:18:19
+   |
+18 |     description = "",
+   |                   ^^
+
+warning: unused import: `ToolFailure`
+ --> tests/ui/bad_description.rs:1:31
+  |
+1 | use penguin_tools_sdk::{tool, ToolFailure};
+  |                               ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
