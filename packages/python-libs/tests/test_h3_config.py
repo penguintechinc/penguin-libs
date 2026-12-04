@@ -4,7 +4,6 @@ from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 import pytest
-
 from penguin_libs.h3.config import (
     ClientConfig,
     RetryConfig,

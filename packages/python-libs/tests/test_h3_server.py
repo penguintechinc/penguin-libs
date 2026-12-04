@@ -4,7 +4,6 @@ import ssl
 from unittest.mock import MagicMock, patch
 
 import pytest
-
 from penguin_libs.h3.config import ServerConfig, TLSConfig
 from penguin_libs.h3.exceptions import H3ConfigError
 from penguin_libs.h3.server import _build_ssl_context

@@ -15,8 +15,6 @@ pytestmark = pytest.mark.skipif(not HAS_FLASK, reason="Flask not installed")
 @pytest.fixture
 def app():
     """Minimal Flask app for testing."""
-    from flask import Flask
-
     app = Flask(__name__)
     app.config["TESTING"] = True
     return app

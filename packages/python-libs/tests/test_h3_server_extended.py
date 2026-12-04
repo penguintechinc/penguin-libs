@@ -6,7 +6,6 @@ import ssl
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 from penguin_libs.h3.config import ServerConfig, TLSConfig
 from penguin_libs.h3.exceptions import H3ConfigError, H3ServerError, H3TLSError
 from penguin_libs.h3.server import _build_ssl_context, run, serve
@@ -43,7 +42,7 @@ class TestBuildSslContext:
         with patch("ssl.SSLContext") as mock_cls:
             mock_ctx = MagicMock()
             mock_cls.return_value = mock_ctx
-            result = _build_ssl_context(config)
+            _build_ssl_context(config)
 
             assert mock_ctx.verify_mode == ssl.CERT_REQUIRED
 
@@ -78,8 +77,8 @@ class TestServe:
     @pytest.mark.asyncio
     async def test_serve_default_config_from_env(self):
         """Test serve with default config (from_env)."""
-        mock_hcfg = MagicMock()
-        mock_hypercorn_serve = AsyncMock()
+        MagicMock()
+        AsyncMock()
 
         with patch.dict("os.environ", {}, clear=False):
             with patch("penguin_libs.h3.server.serve", new=AsyncMock()):

@@ -3,7 +3,6 @@
 from unittest.mock import AsyncMock, patch
 
 import pytest
-
 from penguin_libs.h3.config import RetryConfig
 from penguin_libs.h3.retry import _calc_backoff, async_retry
 
