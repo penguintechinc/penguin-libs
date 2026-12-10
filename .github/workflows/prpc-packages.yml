@@ -12,7 +12,7 @@ permissions:
 jobs:
   changes:
     name: Detect changed packages
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     outputs:
       any: ${{ steps.scope.outputs.any }}
       langs: ${{ steps.scope.outputs.langs }}
@@ -87,7 +87,7 @@ jobs:
     name: Lint & Format Protobuf
     needs: [changes]
     if: ${{ needs.changes.outputs.any == 'true' && needs.changes.outputs.proto == 'true' }}
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     defaults:
       run:
         working-directory: proto
@@ -105,7 +105,7 @@ jobs:
     name: Detect Breaking Protobuf Changes
     needs: [changes]
     if: ${{ needs.changes.outputs.any == 'true' && needs.changes.outputs.proto == 'true' }}
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     defaults:
       run:
         working-directory: proto
@@ -124,11 +124,12 @@ jobs:
     name: Build & Test pRPC Packages (${{ matrix.language }})
     needs: [changes, proto-lint]
     if: ${{ !cancelled() && (needs.proto-lint.result == 'success' || needs.proto-lint.result == 'skipped') && needs.changes.outputs.langs != '[]' }}
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     strategy:
       fail-fast: false
       matrix:
         language: ${{ fromJSON(needs.changes.outputs.langs) }}
+    container: ${{ matrix.language == 'rust' && 'rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97' || '' }}
     defaults:
       run:
         working-directory: packages/${{ matrix.language }}-rpc
@@ -195,12 +196,9 @@ jobs:
         run: pytest tests/ -v --tb=short --cov=penguin_rpc
 
       # --- Rust (mirrors ci.yml build-rust-rpc) ---
-      - name: Setup Rust
+      - name: Install rustup components
         if: matrix.language == 'rust'
-        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master (2026-06-30)
-        with:
-          toolchain: 1.97.0
-          components: clippy,rustfmt
+        run: rustup component add clippy rustfmt
       - name: Rust Format check
         if: matrix.language == 'rust'
         run: cargo fmt --all --check
@@ -220,7 +218,7 @@ jobs:
     name: Integration Test (Go, cross-lane)
     needs: [changes, proto-lint]
     if: ${{ !cancelled() && (needs.proto-lint.result == 'success' || needs.proto-lint.result == 'skipped') && needs.changes.outputs.go == 'true' }}
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     defaults:
       run:
         working-directory: packages/go-rpc
@@ -239,7 +237,7 @@ jobs:
     name: Codegen Drift Check
     needs: [changes, proto-lint]
     if: ${{ !cancelled() && (needs.proto-lint.result == 'success' || needs.proto-lint.result == 'skipped') && needs.changes.outputs.any == 'true' && needs.changes.outputs.proto == 'true' }}
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -262,7 +260,7 @@ jobs:
       - build-matrix
       - integration-go
       - codegen-check
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     steps:
       - name: Verify expected jobs passed
         env:
