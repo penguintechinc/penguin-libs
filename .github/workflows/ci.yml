@@ -874,6 +874,7 @@ jobs:
           cargo install cargo-audit --version 0.22.2 --locked
           cargo audit
       - name: Security - semgrep
+        shell: bash
         run: |
           set -euo pipefail
           apt-get update && apt-get install -y --no-install-recommends python3-venv
