@@ -646,8 +646,9 @@ fn eddsa_round_trips_and_rejects_wrong_key() {
     };
     use ed25519_dalek::{Signature, Signer as _, SigningKey};
 
-    let mut csprng = rand_core::OsRng;
-    let sk = SigningKey::generate(&mut csprng);
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed).expect("fill Ed25519 seed");
+    let sk = SigningKey::from_bytes(&seed);
     let pub_pem = sk
         .verifying_key()
         .to_public_key_pem(LineEnding::LF)
@@ -674,7 +675,9 @@ fn eddsa_round_trips_and_rejects_wrong_key() {
     let claims = verifier.verify(&token).expect("EdDSA token must verify");
     assert_eq!(claims.sub, "user-123");
 
-    let other_sk = SigningKey::generate(&mut csprng);
+    let mut other_seed = [0u8; 32];
+    getrandom::fill(&mut other_seed).expect("fill other Ed25519 seed");
+    let other_sk = SigningKey::from_bytes(&other_seed);
     let other_pub_pem = other_sk
         .verifying_key()
         .to_public_key_pem(LineEnding::LF)
