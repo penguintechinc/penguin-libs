@@ -9,7 +9,9 @@ all-features = true
 [advisories]
 db-urls = ["https://github.com/rustsec/advisory-db"]
 yanked = "deny"
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; TRANSITIVE dev-only via axum-test -> expect-json, cannot be removed until upstream drops chrono - expires 2027-01-31" },
+]
 
 [licenses]
 confidence-threshold = 0.9
