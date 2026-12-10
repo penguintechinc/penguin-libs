@@ -18,9 +18,9 @@ path = "src/lib.rs"
 [dependencies]
 # `wire`: length-prefixed frame codec (u32 BE length + UTF-8 JSON) and the
 # correlation-id multiplexer over an async duplex stream (spec Sec6.6, A3).
-tokio = { version = "=1.53.1", features = ["rt", "macros", "io-util", "net", "sync", "time"] }
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = { version = "=1.0.151", features = ["preserve_order"] }
+tokio = { version = "=1.54.1", features = ["rt", "macros", "io-util", "net", "sync", "time"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 thiserror = "=2.0.20"
 
 # `manifest`: bundle.yaml v2 is YAML on disk (spec Sec6.4). serde-saphyr is a
@@ -36,7 +36,7 @@ psl = "=2.1.241"
 semver = { version = "=1.0.28", features = ["serde"] }
 
 [dev-dependencies]
-tokio = { version = "=1.53.1", features = ["full", "test-util"] }
+tokio = { version = "=1.54.1", features = ["full", "test-util"] }
 rstest = "=0.27.0"
 
 [lints.rust]
