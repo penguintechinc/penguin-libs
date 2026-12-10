@@ -12,12 +12,12 @@ categories = ["api-bindings", "asynchronous"]
 
 [dependencies]
 redis = { version = "=1.7.0", default-features = false, features = ["tokio-comp", "tls-rustls", "tokio-rustls-comp", "streams"] }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 # `preserve_order`: golden-fixture round-trips (Task 8) require
 # deserialize -> re-serialize to be byte-identical (spec Sec14.1), which
 # needs `payload`/`config`/nested JSON object keys to keep their original
 # order rather than the crate's default alphabetical (BTreeMap) ordering.
-serde_json = { version = "=1.0.151", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 thiserror = "=2.0.20"
 tokio = { version = "=1.53.3", features = ["rt", "time", "sync", "macros", "net"] }
 tracing = "=0.1.44"
