@@ -850,23 +850,60 @@ jobs:
         with:
           persist-credentials: false
       # Run fmt, clippy, unit tests, Valkey TLS integration tests, >=90% line coverage,
-      # and cargo-deny inside the pinned rust:1.97.1 container attached to the Valkey
-      # test network so both the C linker (cc) and Docker-based Valkey TLS work on
-      # dal2-alpha-ci runners.
+      # and cargo-deny using pure bash + docker + pinned rust:1.97.1 / valkey:8.1.5
+      # containers (bare dal2-alpha-ci runner has docker/bash, not make/cc).
       - name: Format, Lint, Unit + Integration Tests, Coverage (>=90%), and cargo-deny
         shell: bash
         run: |
           set -euo pipefail
-          make test-integration-spine-up
-          trap 'make test-integration-spine-down' EXIT
-          docker run --rm --network penguin-spine-test-net \
+          SPINE_TLS_DIR="packages/rust-spine/tests/valkey/.tls"
+          SPINE_VALKEY_IMAGE="valkey/valkey:8.1.5@sha256:e51a82741b780e4bf315db10753edf07eea6496d405fa7df2a8677a18f5e7464"
+          SPINE_RUST_IMAGE="rust:1.97.1@sha256:b1b3c9c0d921d7fa0a6d1f9ec7e4eab87f8c8ec97644c3d791450f131dec813f"
+          SPINE_VALKEY_CONTAINER="penguin-spine-test-valkey"
+          SPINE_NETWORK="penguin-spine-test-net"
+
+          cleanup() {
+            docker rm -f "$SPINE_VALKEY_CONTAINER" >/dev/null 2>&1 || true
+            docker network rm "$SPINE_NETWORK" >/dev/null 2>&1 || true
+            rm -rf "$SPINE_TLS_DIR"
+          }
+          trap cleanup EXIT
+
+          # Generate test TLS certs inside the pinned rust container (ensures openssl is present)
+          docker run --rm -v "$PWD/packages/rust-spine:/work" -w /work "$SPINE_RUST_IMAGE" \
+            bash tests/valkey/gen-test-tls.sh tests/valkey/.tls "$SPINE_VALKEY_CONTAINER"
+
+          docker network create "$SPINE_NETWORK" >/dev/null 2>&1 || true
+          docker rm -f "$SPINE_VALKEY_CONTAINER" >/dev/null 2>&1 || true
+          docker run -d --name "$SPINE_VALKEY_CONTAINER" --network "$SPINE_NETWORK" \
+            -p 6390:6390 \
+            -v "$PWD/$SPINE_TLS_DIR:/tls:ro" \
+            -v "$PWD/packages/rust-spine/tests/valkey/users.acl:/acl/users.acl:ro" \
+            -v "$PWD/packages/rust-spine/tests/valkey/valkey.conf:/usr/local/etc/valkey/valkey.conf:ro" \
+            "$SPINE_VALKEY_IMAGE" valkey-server /usr/local/etc/valkey/valkey.conf
+
+          ready=0
+          for _ in $(seq 1 30); do
+            if docker exec "$SPINE_VALKEY_CONTAINER" valkey-cli --tls --cert /tls/server.crt --key /tls/server.key --cacert /tls/ca.crt -p 6390 --user waddles_admin --pass test-admin-password PING 2>/dev/null | grep -q PONG; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != "1" ]; then
+            echo "valkey did not become ready in time"
+            docker logs "$SPINE_VALKEY_CONTAINER" || true
+            exit 1
+          fi
+
+          docker run --rm --network "$SPINE_NETWORK" \
             -v "$PWD/packages/rust-spine:/work" \
             -w /work \
-            -e VALKEY_URL=rediss://penguin-spine-test-valkey:6390 \
+            -e "VALKEY_URL=rediss://$SPINE_VALKEY_CONTAINER:6390" \
             -e VALKEY_USERNAME=waddles_admin \
             -e VALKEY_PASSWORD=test-admin-password \
             -e VALKEY_CA_FILE=/work/tests/valkey/.tls/ca.crt \
-            rust:1.97.1@sha256:b1b3c9c0d921d7fa0a6d1f9ec7e4eab87f8c8ec97644c3d791450f131dec813f \
+            "$SPINE_RUST_IMAGE" \
             bash -euo pipefail -c '
               rustup component add clippy rustfmt llvm-tools
               cargo fmt --all --check
