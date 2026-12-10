@@ -870,7 +870,7 @@ jobs:
           trap cleanup EXIT
 
           # Generate test TLS certs inside the pinned rust container (ensures openssl is present)
-          docker run --rm -v "$PWD/packages/rust-spine:/work" -w /work "$SPINE_RUST_IMAGE" \
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/packages/rust-spine:/work" -w /work "$SPINE_RUST_IMAGE" \
             bash tests/valkey/gen-test-tls.sh tests/valkey/.tls "$SPINE_VALKEY_CONTAINER"
 
           docker network create "$SPINE_NETWORK" >/dev/null 2>&1 || true
