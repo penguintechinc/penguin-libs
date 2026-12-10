@@ -875,8 +875,14 @@ jobs:
           cargo audit
       - name: Security - semgrep
         run: |
-          pip install --no-cache-dir semgrep==1.177.0
-          semgrep --error --config auto .
+          set -euo pipefail
+          apt-get update && apt-get install -y --no-install-recommends python3-venv
+          python3 -m venv /tmp/semgrep-venv
+          /tmp/semgrep-venv/bin/pip install --no-cache-dir semgrep==1.177.0
+          mkdir -p /tmp/semgrep-rules
+          curl -fsSL https://github.com/semgrep/semgrep-rules/archive/8eb1ac1eaf0926a8b0434a68552f74edcda40db4.tar.gz \
+            | tar -xz -C /tmp/semgrep-rules --strip-components=1 semgrep-rules-8eb1ac1eaf0926a8b0434a68552f74edcda40db4/rust
+          /tmp/semgrep-venv/bin/semgrep scan --error --metrics=off --config /tmp/semgrep-rules/rust .
 
   ci-gate:
     name: CI gate
