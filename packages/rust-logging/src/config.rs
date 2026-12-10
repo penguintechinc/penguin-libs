@@ -69,13 +69,6 @@ impl ServiceConfig {
 
 #[cfg(test)]
 mod tests {
-    // This crate denies `unsafe_code` crate-wide (Cargo.toml
-    // `[lints.rust]`), but `std::env::set_var`/`remove_var` are `unsafe` as
-    // of Rust 2024's stricter signature and these tests are serialized by
-    // `ENV_LOCK` below, the documented mitigation for their only hazard
-    // (data races with other threads mutating the same process-global
-    // environment).
-    #![allow(unsafe_code)]
     // `Mutex::lock().unwrap()` on a test-local, never-poisoned lock is the
     // idiomatic pattern (see core/svc_streaming/src/telemetry.rs); denying
     // `unwrap_used` crate-wide is for production code paths, not this.
@@ -95,8 +88,7 @@ mod tests {
             "OTEL_EXPORTER_OTLP_PROTOCOL",
             "LOG_LEVEL",
         ] {
-            // SAFETY: serialized by ENV_LOCK.
-            unsafe { std::env::remove_var(var) };
+            std::env::remove_var(var);
         }
     }
 
@@ -115,8 +107,7 @@ mod tests {
     fn otel_service_name_overrides_default() {
         let _guard = ENV_LOCK.lock().unwrap();
         clear_env();
-        // SAFETY: serialized by ENV_LOCK.
-        unsafe { std::env::set_var("OTEL_SERVICE_NAME", "svc-process-canary") };
+        std::env::set_var("OTEL_SERVICE_NAME", "svc-process-canary");
         let cfg = ServiceConfig::from_env("svc-process");
         assert_eq!(cfg.service_name, "svc-process-canary");
         clear_env();
@@ -126,12 +117,9 @@ mod tests {
     fn endpoint_and_protocol_and_log_level_are_read() {
         let _guard = ENV_LOCK.lock().unwrap();
         clear_env();
-        // SAFETY: serialized by ENV_LOCK.
-        unsafe {
-            std::env::set_var("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4317");
-            std::env::set_var("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf");
-            std::env::set_var("LOG_LEVEL", "debug");
-        }
+        std::env::set_var("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4317");
+        std::env::set_var("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf");
+        std::env::set_var("LOG_LEVEL", "debug");
         let cfg = ServiceConfig::from_env("svc-process");
         assert_eq!(cfg.otlp_endpoint.as_deref(), Some("http://collector:4317"));
         assert_eq!(cfg.otlp_protocol, OtlpProtocol::HttpProtobuf);
@@ -143,8 +131,7 @@ mod tests {
     fn unrecognized_protocol_falls_back_to_grpc() {
         let _guard = ENV_LOCK.lock().unwrap();
         clear_env();
-        // SAFETY: serialized by ENV_LOCK.
-        unsafe { std::env::set_var("OTEL_EXPORTER_OTLP_PROTOCOL", "carrier-pigeon") };
+        std::env::set_var("OTEL_EXPORTER_OTLP_PROTOCOL", "carrier-pigeon");
         let cfg = ServiceConfig::from_env("svc-process");
         assert_eq!(cfg.otlp_protocol, OtlpProtocol::Grpc);
         clear_env();
@@ -154,8 +141,7 @@ mod tests {
     fn empty_endpoint_is_treated_as_unset() {
         let _guard = ENV_LOCK.lock().unwrap();
         clear_env();
-        // SAFETY: serialized by ENV_LOCK.
-        unsafe { std::env::set_var("OTEL_EXPORTER_OTLP_ENDPOINT", "") };
+        std::env::set_var("OTEL_EXPORTER_OTLP_ENDPOINT", "");
         let cfg = ServiceConfig::from_env("svc-process");
         assert!(cfg.otlp_endpoint.is_none());
         clear_env();
