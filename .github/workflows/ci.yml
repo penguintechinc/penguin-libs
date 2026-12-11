@@ -423,7 +423,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build
-        run: cd packages/go-rpc && go build ./...
+        run: cd packages/go-rpc && go build -buildvcs=false ./...
       - name: Test (coverage-gated, 90% minimum)
         run: |
           cd packages/go-rpc
