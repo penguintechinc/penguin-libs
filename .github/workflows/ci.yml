@@ -271,7 +271,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: false
       - run: go test ./...
         working-directory: packages/go-common
@@ -286,7 +286,7 @@ jobs:
           working-directory: packages/go-h3
       - name: Security - govulncheck
         run: |
-          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
+          export GOTOOLCHAIN=go1.26.12  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-h3 && govulncheck ./...
       - name: Security - gosec
@@ -300,7 +300,7 @@ jobs:
           working-directory: packages/go-common
       - name: Security - govulncheck
         run: |
-          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
+          export GOTOOLCHAIN=go1.26.12  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-common && govulncheck ./...
       - name: Security - gosec
@@ -319,7 +319,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: false
       - name: Build
         run: cd packages/go-aaa && go build ./...
@@ -334,7 +334,7 @@ jobs:
           working-directory: packages/go-aaa
       - name: Security - govulncheck
         run: |
-          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
+          export GOTOOLCHAIN=go1.26.12  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-aaa && govulncheck ./...
       - name: Security - gosec
@@ -423,7 +423,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: false
       - name: Build
         run: cd packages/go-rpc && go build ./...
@@ -443,7 +443,7 @@ jobs:
           working-directory: packages/go-rpc
       - name: Security - govulncheck
         run: |
-          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
+          export GOTOOLCHAIN=go1.26.12  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-rpc && govulncheck ./...
       - name: Security - gosec
@@ -477,7 +477,7 @@ jobs:
           working-directory: packages/go-dal
       - name: Security - govulncheck
         run: |
-          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
+          export GOTOOLCHAIN=go1.26.12  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-dal && govulncheck ./...
       - name: Security - gosec
@@ -490,7 +490,7 @@ jobs:
     needs: changes
     runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_go_logging == 'true' }}
-    container: golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+    container: golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -508,7 +508,7 @@ jobs:
           working-directory: packages/go-logging
       - name: Security - govulncheck
         run: |
-          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
+          export GOTOOLCHAIN=go1.26.12  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-logging && govulncheck ./...
       - name: Security - gosec
@@ -542,7 +542,7 @@ jobs:
           working-directory: packages/go-numa
       - name: Security - govulncheck
         run: |
-          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
+          export GOTOOLCHAIN=go1.26.12  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-numa && govulncheck ./...
       - name: Security - gosec
@@ -576,7 +576,7 @@ jobs:
           working-directory: packages/go-xdp
       - name: Security - govulncheck
         run: |
-          export GOTOOLCHAIN=go1.26.11  # build + run govulncheck on the pinned patched toolchain
+          export GOTOOLCHAIN=go1.26.12  # build + run govulncheck on the pinned patched toolchain
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-xdp && govulncheck ./...
       - name: Security - gosec
@@ -804,7 +804,7 @@ jobs:
     needs: changes
     runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_go_split == 'true' }}
-    container: golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+    container: golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
