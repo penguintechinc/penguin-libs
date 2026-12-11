@@ -3,7 +3,7 @@ module github.com/penguintechinc/penguin-libs/packages/go-common
 
 go 1.26.0
 
-toolchain go1.26.10
+toolchain go1.26.12
 
 require go.uber.org/zap v1.27.0
 
