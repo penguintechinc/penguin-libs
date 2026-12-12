@@ -53,14 +53,19 @@ All published to **public npm** (npmjs.com) under the `@penguintechinc` scope.
 
 ### Rust
 
-| Package | Version | Description |
-|---------|---------|-------------|
-| [penguin-aaa](./packages/rust-aaa) | 0.2.0 | Authentication, authorization, and audit — ES256/EdDSA JWT signing & verification, claims, and tenant/scope authorization |
-| [penguin-dal](./packages/rust-dal) | 0.1.0 | Database access layer — PostgreSQL/SQLite connection pools (sqlx), S3/MinIO object storage, cache, and streaming contracts |
-| [penguin-logging](./packages/rust-logging) | 0.1.0 | Structured, sanitized logging (tracing) + OpenTelemetry logs/metrics/traces + health/metrics endpoints |
-| [penguin-rpc](./packages/rust-rpc/crates/penguin-rpc) | 0.1.0 | pRPC — Connect RPC over HTTP/3/QUIC, Rust implementation (Apache-2.0) |
-| [penguin-h3-tower](./packages/rust-rpc/crates/penguin-h3-tower) | 0.1.0 | HTTP/3 bridge for Tower services, used by penguin-rpc (Apache-2.0) |
-| [penguin-licensing](./packages/rust-licensing) | 0.1.0 | License entitlement + PostHog feature-flag client |
+| Package | Version | License | Description |
+|---------|---------|---------|-------------|
+| [penguin-aaa](./packages/rust-aaa) | 0.2.0 | MIT | Authentication, authorization, and audit — ES256/EdDSA JWT signing & verification, claims, and tenant/scope authorization |
+| [rust-dataplane-authorise](./packages/rust-dataplane-authorise) | 0.1.0 | AGPL-3.0 custom preamble | Dataplane authorization engine and capability verification |
+| [rust-dataplane-bundle-host](./packages/rust-dataplane-bundle-host) | 0.7.0 | AGPL-3.0 custom preamble | Dataplane signed bundle host and execution runtime |
+| [rust-connectors](./packages/rust-connectors) | 0.1.0 | MPL-2.0 | Platform connectors workspace (`penguin-connector-twitch`, `penguin-connector-discord`, `penguin-connector-slack`, `penguin-connector-youtube`, `penguin-connector-kick`) |
+| [penguin-dal](./packages/rust-dal) | 0.1.0 | MIT | Database access layer — PostgreSQL/SQLite connection pools (sqlx), S3/MinIO object storage, cache, and streaming contracts |
+| [penguin-licensing](./packages/rust-licensing) | 0.1.0 | MIT | License entitlement + PostHog feature-flag client |
+| [penguin-logging](./packages/rust-logging) | 0.1.0 | MIT | Structured, sanitized logging (tracing) + OpenTelemetry logs/metrics/traces + health/metrics endpoints |
+| [penguin-rpc](./packages/rust-rpc/crates/penguin-rpc) | 0.1.0 | MPL-2.0 | pRPC — Connect RPC over HTTP/3/QUIC, Rust implementation |
+| [penguin-h3-tower](./packages/rust-rpc/crates/penguin-h3-tower) | 0.1.0 | MPL-2.0 | HTTP/3 bridge for Tower services, used by penguin-rpc |
+| [penguin-spine](./packages/rust-spine) | 0.1.0 | MIT | Valkey-backed streaming spine and event bus |
+| [rust-dataplane-tools-sdk](./packages/rust-dataplane-tools-sdk) | 0.1.0 | MIT | Dataplane tools SDK and proc-macro crate (`rust-dataplane-tools-sdk-macros`) |
 
 ### Flutter/Dart
 
