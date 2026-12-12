@@ -169,7 +169,7 @@ jobs:
     name: Build & Test React Libs
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_react == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -189,7 +189,7 @@ jobs:
     name: Build & Test React AAA
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_react_aaa == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -215,7 +215,7 @@ jobs:
     name: Build & Test Python Packages
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_python == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -243,7 +243,7 @@ jobs:
     name: Build & Test Python AAA
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_python_aaa == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -270,14 +270,14 @@ jobs:
     name: Build & Test Go Packages
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_go == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
       - uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: false
       - run: go test ./...
         working-directory: packages/go-common
@@ -303,14 +303,14 @@ jobs:
     name: Build & Test Go AAA
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_go_aaa == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
       - uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: false
       - name: Build
         run: cd packages/go-aaa && go build ./...
@@ -336,7 +336,7 @@ jobs:
     name: Build & Test react-testutils
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_react_testutils == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -360,7 +360,7 @@ jobs:
     name: Build Flutter Libs
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_flutter == 'true' }}
     defaults:
       run:
         working-directory: packages/flutter_libs
@@ -380,14 +380,14 @@ jobs:
     name: Build & Test Go RPC
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_go_rpc == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: false
       - name: Build
         run: cd packages/go-rpc && go build ./...
@@ -417,7 +417,7 @@ jobs:
     name: Build & Test Python RPC
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_python_rpc == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -444,7 +444,7 @@ jobs:
     name: Build & Test Rust RPC
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_rust_rpc == 'true' }}
     container: rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
     defaults:
       run:
@@ -470,7 +470,7 @@ jobs:
     name: Build & Test React Form Builder
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_react_form_builder == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -494,7 +494,7 @@ jobs:
     name: Build & Test React Login
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_react_login == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -518,7 +518,7 @@ jobs:
     name: Build & Test React Sidebar
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_react_sidebar == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -542,7 +542,7 @@ jobs:
     name: Build & Test React Console Version
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_react_console_version == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -566,7 +566,7 @@ jobs:
     name: Build & Test React Hooks
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_react_hooks == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -590,7 +590,7 @@ jobs:
     name: Build & Test Python Split Packages
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_python_split == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -620,14 +620,14 @@ jobs:
     name: Build & Test Go Split Packages
     needs: changes
     runs-on: {RUNNER_EXPR}
-    if: ${{{{ needs.changes.outputs.{key} == 'true' }}}}
+    if: ${{ needs.changes.outputs.build_go_split == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: false
       - name: Build go-logging
         run: cd packages/go-logging && go build ./...
