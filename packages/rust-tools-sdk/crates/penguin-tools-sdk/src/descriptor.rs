@@ -1,7 +1,10 @@
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
-const MAX_NAME_LEN: usize = 64;
-const MAX_DESCRIPTION_BYTES: usize = 1024;
+use crate::validation::{
+    valid_capability, valid_description, valid_name, valid_version, MAX_CAPABILITIES,
+};
 
 /// Side-effect class. Drives idempotency and approval policy in the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,26 +38,45 @@ pub enum DescriptorError {
     /// Version is not a plain `major.minor.patch` triple.
     #[error("invalid tool version {0:?}: must be major.minor.patch")]
     InvalidVersion(String),
-    /// Capability id is not a namespaced `ns:name`.
-    #[error("invalid capability id {0:?}: must be a namespaced ns:name")]
+    /// Capability id is not a namespaced `ns:name` within 128 bytes.
+    #[error("invalid capability id {0:?}: must be a namespaced ns:name (<= 128 bytes)")]
     InvalidCapability(String),
+    /// Too many capabilities declared.
+    #[error("too many capabilities ({0}); maximum is {MAX_CAPABILITIES}")]
+    TooManyCapabilities(usize),
     /// The same capability id was listed twice.
     #[error("duplicate capability id {0:?}")]
     DuplicateCapability(String),
-    /// Description is empty or longer than 1024 bytes.
-    #[error("description must be 1..=1024 bytes")]
+    /// Description is empty, whitespace-only, or longer than 1024 bytes.
+    #[error("description must be 1..=1024 non-whitespace bytes")]
     InvalidDescription,
-    /// A schema string is not valid JSON.
-    #[error("{0} schema is not valid JSON")]
+    /// A schema string is not a valid JSON object within `MAX_PAYLOAD_BYTES`.
+    #[error("{0} schema is not a valid JSON object within size and depth limits")]
     InvalidSchema(&'static str),
+    /// Schema nesting exceeds the maximum recursion depth.
+    #[error("schema nesting exceeds maximum depth of {0}")]
+    SchemaTooDeep(usize),
     /// Schema generation failed.
     #[error("schema serialization failed: {0}")]
     Serialization(String),
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawToolDescriptor {
+    name: String,
+    version: String,
+    description: String,
+    input_schema: String,
+    output_schema: String,
+    effect: Effect,
+    capabilities: Vec<String>,
+}
+
 /// A tool's identity, contract, and requirements. Mirrors the WIT
 /// `tool-descriptor` record and is a valid MCP tool definition source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "RawToolDescriptor")]
 pub struct ToolDescriptor {
     /// Unique within a module.
     pub name: String,
@@ -70,6 +92,23 @@ pub struct ToolDescriptor {
     pub effect: Effect,
     /// Required capability ids, e.g. `penguin:http`.
     pub capabilities: Vec<String>,
+}
+
+impl TryFrom<RawToolDescriptor> for ToolDescriptor {
+    type Error = DescriptorError;
+
+    fn try_from(raw: RawToolDescriptor) -> Result<Self, Self::Error> {
+        let caps: Vec<&str> = raw.capabilities.iter().map(String::as_str).collect();
+        Self::new(
+            &raw.name,
+            &raw.version,
+            &raw.description,
+            raw.input_schema,
+            raw.output_schema,
+            raw.effect,
+            &caps,
+        )
+    }
 }
 
 impl ToolDescriptor {
@@ -89,24 +128,22 @@ impl ToolDescriptor {
         if !valid_version(version) {
             return Err(DescriptorError::InvalidVersion(version.to_string()));
         }
-        if description.is_empty() || description.len() > MAX_DESCRIPTION_BYTES {
+        if !valid_description(description) {
             return Err(DescriptorError::InvalidDescription);
         }
-        if serde_json::from_str::<serde_json::Value>(&input_schema).is_err() {
-            return Err(DescriptorError::InvalidSchema("input"));
+        let input_schema = validate_and_canonicalize_schema(&input_schema, "input")?;
+        let output_schema = validate_and_canonicalize_schema(&output_schema, "output")?;
+        if capabilities.len() > MAX_CAPABILITIES {
+            return Err(DescriptorError::TooManyCapabilities(capabilities.len()));
         }
-        if serde_json::from_str::<serde_json::Value>(&output_schema).is_err() {
-            return Err(DescriptorError::InvalidSchema("output"));
-        }
-        let mut seen: Vec<&str> = Vec::with_capacity(capabilities.len());
+        let mut seen: HashSet<&str> = HashSet::with_capacity(capabilities.len());
         for cap in capabilities {
             if !valid_capability(cap) {
                 return Err(DescriptorError::InvalidCapability((*cap).to_string()));
             }
-            if seen.contains(cap) {
+            if !seen.insert(*cap) {
                 return Err(DescriptorError::DuplicateCapability((*cap).to_string()));
             }
-            seen.push(cap);
         }
         Ok(Self {
             name: name.to_string(),
@@ -120,46 +157,22 @@ impl ToolDescriptor {
     }
 }
 
-fn valid_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    name.len() <= MAX_NAME_LEN
-        && first.is_ascii_lowercase()
-        && chars
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | '-'))
-}
-
-fn valid_version(version: &str) -> bool {
-    let parts: Vec<&str> = version.split('.').collect();
-    parts.len() == 3
-        && parts.iter().all(|p| {
-            !p.is_empty()
-                && p.chars().all(|c| c.is_ascii_digit())
-                && (p.len() == 1 || !p.starts_with('0'))
-        })
-}
-
-/// `ns:name`, one colon. `ns` is `[a-z][a-z0-9-]*`; `name` is `[a-z][a-z0-9._-]*`.
-fn valid_capability(cap: &str) -> bool {
-    let mut halves = cap.split(':');
-    let (Some(ns), Some(name), None) = (halves.next(), halves.next(), halves.next()) else {
-        return false;
-    };
-    segment_ok(ns, false) && segment_ok(name, true)
-}
-
-fn segment_ok(seg: &str, allow_dot_underscore: bool) -> bool {
-    let mut chars = seg.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    first.is_ascii_lowercase()
-        && chars.all(|c| {
-            c.is_ascii_lowercase()
-                || c.is_ascii_digit()
-                || c == '-'
-                || (allow_dot_underscore && matches!(c, '.' | '_'))
-        })
+fn validate_and_canonicalize_schema(
+    raw: &str,
+    which: &'static str,
+) -> Result<String, DescriptorError> {
+    if raw.len() > crate::MAX_PAYLOAD_BYTES {
+        return Err(DescriptorError::InvalidSchema(which));
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(raw).map_err(|_| DescriptorError::InvalidSchema(which))?;
+    if !value.is_object() {
+        return Err(DescriptorError::InvalidSchema(which));
+    }
+    let canonical =
+        crate::canonical_json(&value).map_err(|_| DescriptorError::InvalidSchema(which))?;
+    if canonical.len() > crate::MAX_PAYLOAD_BYTES {
+        return Err(DescriptorError::InvalidSchema(which));
+    }
+    Ok(canonical)
 }

@@ -1,10 +1,19 @@
 //! Proc macros for `penguin-tools-sdk`. Use them through that crate.
 
+#[path = "../../penguin-tools-sdk/src/validation.rs"]
+mod validation;
+
+use std::collections::HashSet;
+
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
 use syn::{
     parse_macro_input, Expr, ExprArray, ExprLit, FnArg, GenericArgument, ItemFn, Lit, LitStr,
     PathArguments, ReturnType, Type,
+};
+
+use validation::{
+    valid_capability, valid_description, valid_name, valid_version, MAX_CAPABILITIES,
 };
 
 #[derive(Default)]
@@ -13,15 +22,16 @@ struct ToolArgs {
     version: Option<LitStr>,
     description: Option<LitStr>,
     effect: Option<LitStr>,
-    capabilities: Vec<LitStr>,
+    capabilities: Option<Vec<LitStr>>,
 }
 
 /// Declares a function as a `penguin:tools` tool.
 ///
-/// The function must take exactly one typed argument and return
-/// `Result<Out, ToolFailure>`. Both `In` and `Out` must implement
-/// `schemars::JsonSchema`. The macro leaves the function untouched and adds
-/// `<fn_name>_descriptor()`, which builds the validated `ToolDescriptor`.
+/// The function must be a non-async, non-generic function taking exactly one
+/// typed argument and returning `Result<Out, ToolFailure>`. Both `In` and `Out`
+/// must implement `schemars::JsonSchema`. The macro leaves the function
+/// untouched and adds `<fn_name>_descriptor()`, which builds the validated
+/// `ToolDescriptor`.
 ///
 /// Attributes: `name`, `version`, `description`, `effect`
 /// (`"read" | "write" | "destructive"`) are required; `capabilities` is an
@@ -31,20 +41,36 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut args = ToolArgs::default();
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("name") {
+            if args.name.is_some() {
+                return Err(meta.error("duplicate `name` attribute in #[tool]"));
+            }
             args.name = Some(meta.value()?.parse()?);
         } else if meta.path.is_ident("version") {
+            if args.version.is_some() {
+                return Err(meta.error("duplicate `version` attribute in #[tool]"));
+            }
             args.version = Some(meta.value()?.parse()?);
         } else if meta.path.is_ident("description") {
+            if args.description.is_some() {
+                return Err(meta.error("duplicate `description` attribute in #[tool]"));
+            }
             args.description = Some(meta.value()?.parse()?);
         } else if meta.path.is_ident("effect") {
+            if args.effect.is_some() {
+                return Err(meta.error("duplicate `effect` attribute in #[tool]"));
+            }
             args.effect = Some(meta.value()?.parse()?);
         } else if meta.path.is_ident("capabilities") {
+            if args.capabilities.is_some() {
+                return Err(meta.error("duplicate `capabilities` attribute in #[tool]"));
+            }
             let array: ExprArray = meta.value()?.parse()?;
+            let mut caps = Vec::with_capacity(array.elems.len());
             for element in array.elems {
                 match element {
                     Expr::Lit(ExprLit {
                         lit: Lit::Str(s), ..
-                    }) => args.capabilities.push(s),
+                    }) => caps.push(s),
                     other => {
                         return Err(syn::Error::new_spanned(
                             other,
@@ -53,6 +79,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
                     }
                 }
             }
+            args.capabilities = Some(caps);
         } else {
             return Err(meta.error(
                 "unsupported #[tool] attribute; expected name, version, description, effect, capabilities",
@@ -70,6 +97,19 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 fn expand(args: ToolArgs, function: ItemFn) -> syn::Result<proc_macro2::TokenStream> {
+    if let Some(asyncness) = function.sig.asyncness {
+        return Err(syn::Error::new_spanned(
+            asyncness,
+            "#[tool] functions cannot be async",
+        ));
+    }
+    if !function.sig.generics.params.is_empty() || function.sig.generics.where_clause.is_some() {
+        return Err(syn::Error::new_spanned(
+            &function.sig.generics,
+            "#[tool] functions cannot be generic",
+        ));
+    }
+
     let span = function.sig.ident.span();
     let missing =
         |what: &str| syn::Error::new(span, format!("#[tool] requires `{what} = \"...\"`"));
@@ -88,8 +128,7 @@ fn expand(args: ToolArgs, function: ItemFn) -> syn::Result<proc_macro2::TokenStr
         ));
     }
     let description = args.description.ok_or_else(|| missing("description"))?;
-    let desc_val = description.value();
-    if desc_val.is_empty() || desc_val.len() > 1024 {
+    if !valid_description(&description.value()) {
         return Err(syn::Error::new_spanned(
             &description,
             "description must be 1..=1024 bytes",
@@ -97,8 +136,15 @@ fn expand(args: ToolArgs, function: ItemFn) -> syn::Result<proc_macro2::TokenStr
     }
     let effect_lit = args.effect.ok_or_else(|| missing("effect"))?;
 
-    let mut seen_caps = Vec::with_capacity(args.capabilities.len());
-    for cap in &args.capabilities {
+    let capabilities = args.capabilities.unwrap_or_default();
+    if capabilities.len() > MAX_CAPABILITIES {
+        return Err(syn::Error::new(
+            span,
+            format!("too many capabilities; maximum is {MAX_CAPABILITIES}"),
+        ));
+    }
+    let mut seen_caps = HashSet::with_capacity(capabilities.len());
+    for cap in &capabilities {
         let val = cap.value();
         if !valid_capability(&val) {
             return Err(syn::Error::new_spanned(
@@ -106,10 +152,9 @@ fn expand(args: ToolArgs, function: ItemFn) -> syn::Result<proc_macro2::TokenStr
                 "invalid capability id: must be a namespaced ns:name",
             ));
         }
-        if seen_caps.contains(&val) {
+        if !seen_caps.insert(val) {
             return Err(syn::Error::new_spanned(cap, "duplicate capability id"));
         }
-        seen_caps.push(val);
     }
 
     let effect = match effect_lit.value().as_str() {
@@ -133,7 +178,7 @@ fn expand(args: ToolArgs, function: ItemFn) -> syn::Result<proc_macro2::TokenStr
         "Builds the validated descriptor for `{}`.",
         function.sig.ident
     );
-    let caps = &args.capabilities;
+    let caps = &capabilities;
 
     Ok(quote! {
         #function
@@ -190,51 +235,20 @@ fn result_ok_type(function: &ItemFn) -> syn::Result<Type> {
     let PathArguments::AngleBracketed(generic) = &last.arguments else {
         return Err(bad(ty));
     };
-    match generic.args.first() {
-        Some(GenericArgument::Type(ok)) => Ok(ok.clone()),
-        _ => Err(bad(ty)),
+    let mut iter = generic.args.iter();
+    let (Some(GenericArgument::Type(ok)), Some(GenericArgument::Type(err_ty)), None) =
+        (iter.next(), iter.next(), iter.next())
+    else {
+        return Err(bad(ty));
+    };
+    let Type::Path(err_path) = err_ty else {
+        return Err(bad(err_ty));
+    };
+    let Some(err_last) = err_path.path.segments.last() else {
+        return Err(bad(err_ty));
+    };
+    if err_last.ident != "ToolFailure" || !err_last.arguments.is_empty() {
+        return Err(bad(err_ty));
     }
-}
-
-fn valid_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    name.len() <= 64
-        && first.is_ascii_lowercase()
-        && chars
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | '-'))
-}
-
-fn valid_version(version: &str) -> bool {
-    let parts: Vec<&str> = version.split('.').collect();
-    parts.len() == 3
-        && parts.iter().all(|p| {
-            !p.is_empty()
-                && p.chars().all(|c| c.is_ascii_digit())
-                && (p.len() == 1 || !p.starts_with('0'))
-        })
-}
-
-fn valid_capability(cap: &str) -> bool {
-    let mut halves = cap.split(':');
-    let (Some(ns), Some(name), None) = (halves.next(), halves.next(), halves.next()) else {
-        return false;
-    };
-    segment_ok(ns, false) && segment_ok(name, true)
-}
-
-fn segment_ok(seg: &str, allow_dot_underscore: bool) -> bool {
-    let mut chars = seg.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    first.is_ascii_lowercase()
-        && chars.all(|c| {
-            c.is_ascii_lowercase()
-                || c.is_ascii_digit()
-                || c == '-'
-                || (allow_dot_underscore && matches!(c, '.' | '_'))
-        })
+    Ok(ok.clone())
 }

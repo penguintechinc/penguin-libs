@@ -12,7 +12,7 @@ permissions:
 jobs:
   changes:
     name: Detect changed packages
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     outputs:
       build_react: ${{ steps.scope.outputs.build_react }}
       build_react_aaa: ${{ steps.scope.outputs.build_react_aaa }}
@@ -62,6 +62,9 @@ jobs:
             case "${BASE_REF:-}" in
               release/*) rel_pkg="$(printf '%s' "$BASE_REF" | cut -d/ -f2)" ;;
             esac
+            if [ "$rel_pkg" = "rust-tools-host" ] && [ -d "packages/rust-tools-sdk" ]; then
+              rel_pkg="rust-tools-sdk"
+            fi
           fi
           if [ "$EVENT_NAME" = "pull_request" ]; then
             changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
@@ -89,6 +92,9 @@ jobs:
               refs/heads/release/*) push_pkg="$(printf '%s' "$REF" | cut -d/ -f4)" ;;
               *) run_all=true ;;
             esac
+            if [ "$push_pkg" = "rust-tools-host" ] && [ -d "packages/rust-tools-sdk" ]; then
+              push_pkg="rust-tools-sdk"
+            fi
           fi
           expected=0
           for job in build-react build-react-aaa build-python build-python-aaa build-go build-go-aaa build-react-testutils build-flutter build-penguin-pytest build-go-rpc build-go-dal build-go-logging build-go-numa build-go-xdp build-python-rpc build-rust-rpc build-react-form-builder build-react-login build-react-sidebar build-react-console-version build-react-hooks build-python-split build-go-split build-rust-tools-host; do
@@ -116,7 +122,7 @@ jobs:
               build-react-hooks) pkgs="react-hooks" ;;
               build-python-split) pkgs="python-crypto python-security python-http python-libs" ;;
               build-go-split) pkgs="go-logging go-common go-dal go-xdp go-numa" ;;
-              build-rust-tools-host) pkgs="rust-tools-host" ;;
+              build-rust-tools-host) pkgs="rust-tools-sdk" ;;
               *) echo "::error::no package map for $job"; exit 1 ;;
             esac
             # skip packages absent on this line (no vacuous job, no missing-dir failure)
@@ -156,7 +162,7 @@ jobs:
   build-react:
     name: Build & Test React Libs
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_react == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -196,7 +202,7 @@ jobs:
   build-react-aaa:
     name: Build & Test React AAA
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_react_aaa == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -223,7 +229,7 @@ jobs:
   build-python:
     name: Build & Test Python Packages
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_python == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -252,7 +258,7 @@ jobs:
   build-python-aaa:
     name: Build & Test Python AAA
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_python_aaa == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -279,7 +285,7 @@ jobs:
   build-go:
     name: Build & Test Go Packages
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_go == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -325,7 +331,7 @@ jobs:
   build-go-aaa:
     name: Build & Test Go AAA
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_go_aaa == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -358,7 +364,7 @@ jobs:
   build-react-testutils:
     name: Build & Test react-testutils
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_react_testutils == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -383,7 +389,7 @@ jobs:
   build-flutter:
     name: Build Flutter Libs
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_flutter == 'true' }}
     defaults:
       run:
@@ -403,7 +409,7 @@ jobs:
   build-penguin-pytest:
     name: Build & Test penguin-pytest
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_penguin_pytest == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -428,7 +434,7 @@ jobs:
   build-go-rpc:
     name: Build & Test Go RPC
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_go_rpc == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -466,7 +472,7 @@ jobs:
   build-go-dal:
     name: Build & Test Go DAL
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_go_dal == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -499,7 +505,7 @@ jobs:
   build-go-logging:
     name: Build & Test Go Logging
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_go_logging == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -532,7 +538,7 @@ jobs:
   build-go-numa:
     name: Build & Test Go NUMA
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_go_numa == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -565,7 +571,7 @@ jobs:
   build-go-xdp:
     name: Build & Test Go XDP
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_go_xdp == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -598,7 +604,7 @@ jobs:
   build-python-rpc:
     name: Build & Test Python RPC
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_python_rpc == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -625,7 +631,7 @@ jobs:
   build-rust-rpc:
     name: Build & Test Rust RPC
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_rust_rpc == 'true' }}
     defaults:
       run:
@@ -652,7 +658,7 @@ jobs:
   build-react-form-builder:
     name: Build & Test React Form Builder
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_react_form_builder == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -677,7 +683,7 @@ jobs:
   build-react-login:
     name: Build & Test React Login
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_react_login == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -702,7 +708,7 @@ jobs:
   build-react-sidebar:
     name: Build & Test React Sidebar
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_react_sidebar == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -727,7 +733,7 @@ jobs:
   build-react-console-version:
     name: Build & Test React Console Version
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_react_console_version == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -752,7 +758,7 @@ jobs:
   build-react-hooks:
     name: Build & Test React Hooks
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_react_hooks == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -780,7 +786,7 @@ jobs:
   build-python-split:
     name: Build & Test Python Split Packages
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_python_split == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -813,7 +819,7 @@ jobs:
   build-go-split:
     name: Build & Test Go Split Packages
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_go_split == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -845,31 +851,31 @@ jobs:
         run: cd packages/go-numa && go test -race ./...
 
   build-rust-tools-host:
-    name: Build & Test Rust Tools Host
+    name: Build & Test Rust Tools SDK
     needs: changes
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     if: ${{ needs.changes.outputs.build_rust_tools_host == 'true' }}
-    defaults:
-      run:
-        working-directory: packages/rust-tools-host
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master (2026-06-30)
-        with:
-          toolchain: 1.97.0
-          components: clippy,rustfmt
-      - name: Format check
-        run: cargo fmt --all --check
-      - name: Lint
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Test
-        run: cargo test --workspace
-      - name: Security - cargo-deny
+      - name: Format, Lint, Tests, Trybuild, and cargo-deny
+        shell: bash
         run: |
-          cargo install cargo-deny --version 0.18.9 --locked
-          cargo deny check
+          set -euo pipefail
+          RUST_IMAGE="rust:1.97.1@sha256:b1b3c9c0d921d7fa0a6d1f9ec7e4eab87f8c8ec97644c3d791450f131dec813f"
+          docker run --rm \
+            -v "$PWD/packages/rust-tools-sdk:/work" \
+            -w /work \
+            "$RUST_IMAGE" \
+            bash -euo pipefail -c '
+              rustup component add clippy rustfmt
+              cargo fmt --all --check
+              cargo clippy --workspace --all-targets -- -D warnings
+              cargo test --workspace
+              cargo install cargo-deny --version 0.18.9 --locked
+              cargo deny check
+            '
 
   ci-gate:
     name: CI gate
@@ -900,7 +906,7 @@ jobs:
       - build-python-split
       - build-go-split
       - build-rust-tools-host
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
     steps:
       - name: Verify expected jobs passed
         env:
@@ -930,4 +936,5 @@ jobs:
           done
           echo "CI gate: expected=$expected ran-and-passed=$ran total-jobs=$total failures=$bad"
           if [ "$total" -eq 0 ]; then echo "::error::zero jobs examined"; exit 1; fi
+          if [ "$expected" -eq 0 ]; then echo "::error::zero jobs expected to run"; exit 1; fi
           [ "$bad" -eq 0 ]

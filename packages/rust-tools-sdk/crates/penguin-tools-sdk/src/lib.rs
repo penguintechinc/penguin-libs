@@ -11,6 +11,7 @@
 mod descriptor;
 mod failure;
 mod schema;
+mod validation;
 
 pub use descriptor::{DescriptorError, Effect, ToolDescriptor};
 pub use failure::{ToolFailure, MAX_FAILURE_BYTES};
@@ -23,8 +24,3 @@ pub const MAX_PAYLOAD_BYTES: usize = 1024 * 1024;
 
 /// Crate version, for diagnostics.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-#[doc(hidden)]
-pub mod __private {
-    pub use schemars;
-}

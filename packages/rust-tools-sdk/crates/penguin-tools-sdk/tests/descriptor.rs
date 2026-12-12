@@ -185,9 +185,169 @@ fn canonical_json_sorts_nested_keys() {
     let v: serde_json::Value =
         serde_json::from_str(r#"{"b":{"z":1,"a":[{"y":1,"x":2}]},"a":null}"#).unwrap();
     assert_eq!(
-        canonical_json(&v),
+        canonical_json(&v).unwrap(),
         r#"{"a":null,"b":{"a":[{"x":2,"y":1}],"z":1}}"#
     );
+}
+
+#[test]
+fn canonical_json_rejects_excessive_depth() {
+    let mut v = serde_json::json!(1);
+    for _ in 0..70 {
+        v = serde_json::json!({ "a": v });
+    }
+    assert!(matches!(
+        canonical_json(&v),
+        Err(DescriptorError::SchemaTooDeep(64))
+    ));
+}
+
+#[test]
+fn canonical_json_escapes_strings() {
+    let v = serde_json::json!({ "k\"1": "line1\nline2\t\\end" });
+    assert_eq!(
+        canonical_json(&v).unwrap(),
+        r#"{"k\"1":"line1\nline2\t\\end"}"#
+    );
+}
+
+#[test]
+fn rejects_whitespace_only_description() {
+    let r = ToolDescriptor::new(
+        "echo",
+        "1.0.0",
+        "   \t\n  ",
+        "{}".into(),
+        "{}".into(),
+        Effect::Read,
+        &[],
+    );
+    assert!(matches!(r, Err(DescriptorError::InvalidDescription)));
+}
+
+#[test]
+fn rejects_non_object_or_oversized_schemas_and_canonicalizes() {
+    for bad in ["[]", "123", "\"str\"", "null", "true"] {
+        let r = ToolDescriptor::new(
+            "echo",
+            "1.0.0",
+            "d",
+            bad.into(),
+            "{}".into(),
+            Effect::Read,
+            &[],
+        );
+        assert!(
+            matches!(r, Err(DescriptorError::InvalidSchema("input"))),
+            "non-object input schema {bad} must fail"
+        );
+        let r = ToolDescriptor::new(
+            "echo",
+            "1.0.0",
+            "d",
+            "{}".into(),
+            bad.into(),
+            Effect::Read,
+            &[],
+        );
+        assert!(
+            matches!(r, Err(DescriptorError::InvalidSchema("output"))),
+            "non-object output schema {bad} must fail"
+        );
+    }
+
+    let huge = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_PAYLOAD_BYTES));
+    assert!(matches!(
+        ToolDescriptor::new(
+            "echo",
+            "1.0.0",
+            "d",
+            huge,
+            "{}".into(),
+            Effect::Read,
+            &[],
+        ),
+        Err(DescriptorError::InvalidSchema("input"))
+    ));
+
+    let d = ToolDescriptor::new(
+        "echo",
+        "1.0.0",
+        "d",
+        r#"{ "z": 1, "a": 2 }"#.into(),
+        r#"{ "b": true, "a": false }"#.into(),
+        Effect::Read,
+        &[],
+    )
+    .unwrap();
+    assert_eq!(d.input_schema, r#"{"a":2,"z":1}"#);
+    assert_eq!(d.output_schema, r#"{"a":false,"b":true}"#);
+}
+
+#[test]
+fn rejects_too_many_or_oversized_capabilities() {
+    let caps: Vec<String> = (0..65).map(|i| format!("penguin:cap{i}")).collect();
+    let refs: Vec<&str> = caps.iter().map(String::as_str).collect();
+    assert!(matches!(
+        build("echo", "1.0.0", &refs),
+        Err(DescriptorError::TooManyCapabilities(65))
+    ));
+
+    let long_cap = format!("penguin:{}", "a".repeat(121));
+    assert!(long_cap.len() == 129);
+    assert!(matches!(
+        build("echo", "1.0.0", &[long_cap.as_str()]),
+        Err(DescriptorError::InvalidCapability(_))
+    ));
+}
+
+#[test]
+fn deserialize_validates_and_rejects_unknown_fields() {
+    let valid_json = r#"{
+        "name": "echo",
+        "version": "1.0.0",
+        "description": "Echo tool",
+        "input_schema": "{ \"z\": 1, \"a\": 2 }",
+        "output_schema": "{}",
+        "effect": "read",
+        "capabilities": ["penguin:http"]
+    }"#;
+    let d: ToolDescriptor = serde_json::from_str(valid_json).unwrap();
+    assert_eq!(d.input_schema, r#"{"a":2,"z":1}"#);
+
+    let unknown_field = r#"{
+        "name": "echo",
+        "version": "1.0.0",
+        "description": "Echo tool",
+        "input_schema": "{}",
+        "output_schema": "{}",
+        "effect": "read",
+        "capabilities": [],
+        "extra": 1
+    }"#;
+    assert!(serde_json::from_str::<ToolDescriptor>(unknown_field).is_err());
+
+    let bad_name = r#"{
+        "name": "BadName",
+        "version": "1.0.0",
+        "description": "Echo tool",
+        "input_schema": "{}",
+        "output_schema": "{}",
+        "effect": "read",
+        "capabilities": []
+    }"#;
+    assert!(serde_json::from_str::<ToolDescriptor>(bad_name).is_err());
+
+    let bad_schema = r#"{
+        "name": "echo",
+        "version": "1.0.0",
+        "description": "Echo tool",
+        "input_schema": "[]",
+        "output_schema": "{}",
+        "effect": "read",
+        "capabilities": []
+    }"#;
+    assert!(serde_json::from_str::<ToolDescriptor>(bad_schema).is_err());
 }
 
 #[test]
