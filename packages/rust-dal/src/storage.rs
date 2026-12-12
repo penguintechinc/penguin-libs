@@ -775,9 +775,13 @@ mod tests {
 
     #[test]
     fn key_validation() {
-        for bad in ["../x", "a/../b", "/abs", "a\0b", "a\nb", "a\\..\\b", ""] {
-            assert!(validate_key(bad, false).is_err(), "{bad:?}");
-        }
+        assert!(validate_key("../x", false).is_err());
+        assert!(validate_key("a/../b", false).is_err());
+        assert!(validate_key("/abs", false).is_err());
+        assert!(validate_key("a\0b", false).is_err());
+        assert!(validate_key("a\nb", false).is_err());
+        assert!(validate_key("a\\..\\b", false).is_err());
+        assert!(validate_key("", false).is_err());
         assert!(validate_key("a/b..c/d", false).is_ok());
         assert!(validate_key("", true).is_ok());
         assert!(validate_key("../", true).is_err());
