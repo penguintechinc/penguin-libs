@@ -45,6 +45,28 @@ fn classify(status: u16) -> LicenseError {
     }
 }
 
+/// Upper bound on any response body read from the license/PostHog servers.
+const MAX_BODY_BYTES: usize = 256 * 1024;
+
+/// Reads a response body, failing with a decode error once it exceeds
+/// [`MAX_BODY_BYTES`] instead of buffering an unbounded payload.
+async fn read_capped(mut resp: reqwest::Response) -> Result<Vec<u8>, LicenseError> {
+    if resp
+        .content_length()
+        .is_some_and(|len| len > MAX_BODY_BYTES as u64)
+    {
+        return Err(LicenseError::Decode("response body too large".to_owned()));
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        if buf.len() + chunk.len() > MAX_BODY_BYTES {
+            return Err(LicenseError::Decode("response body too large".to_owned()));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}
+
 /// Bookkeeping for refresh scheduling, guarded by a mutex so that
 /// concurrent stale reads collapse into a single upstream request and the
 /// snapshot swap cannot race.
@@ -89,6 +111,9 @@ impl LicenseClient {
         };
         let http = reqwest::Client::builder()
             .timeout(cfg.timeout)
+            // Never follow redirects: the bearer credential must not be
+            // replayed to a host the operator did not configure.
+            .redirect(reqwest::redirect::Policy::none())
             .user_agent(format!(
                 "penguin-licensing-rs/{}",
                 env!("CARGO_PKG_VERSION")
@@ -176,14 +201,10 @@ impl LicenseClient {
         if !resp.status().is_success() {
             return Err(classify(resp.status().as_u16()));
         }
-        let mut info: LicenseInfo = resp
-            .json()
-            .await
-            .map_err(|e| LicenseError::Decode(e.to_string()))?;
-        // A 200 from the server means the license validated; the wire body
-        // has no `valid` field (mirrors the Python client's behavior).
-        info.valid = true;
-        Ok(info)
+        // A missing `valid` field defaults to true (a 200 validated the
+        // license); an explicit `"valid": false` is honored.
+        let bytes = read_capped(resp).await?;
+        serde_json::from_slice(&bytes).map_err(|e| LicenseError::Decode(e.to_string()))
     }
 
     fn distinct_id(&self) -> String {
@@ -219,10 +240,9 @@ impl LicenseClient {
         if !status.is_success() {
             return Err(LicenseError::Status(status.as_u16()));
         }
-        let body: serde_json::Value = resp
-            .json()
-            .await
-            .map_err(|e| LicenseError::Decode(e.to_string()))?;
+        let bytes = read_capped(resp).await?;
+        let body: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|e| LicenseError::Decode(e.to_string()))?;
         let mut flags = HashMap::new();
         if let Some(map) = body.get("featureFlags").and_then(|v| v.as_object()) {
             for (key, value) in map {
