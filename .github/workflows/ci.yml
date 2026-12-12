@@ -477,3 +477,47 @@ jobs:
         run: cd packages/go-numa && go build ./... && go vet ./...
       - name: Test go-numa
         run: cd packages/go-numa && go test -race ./...
+
+  build-rust-dataplane-authorise:
+    name: Build & Test Rust Dataplane Authorise
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/rust-dataplane-authorise/') || startsWith(github.ref, 'refs/heads/release/rust-authorise/') }}
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+      - name: Format, Lint, Tests, Coverage (>=90%), and cargo-deny
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUST_IMAGE="rust:1.97.1@sha256:b1b3c9c0d921d7fa0a6d1f9ec7e4eab87f8c8ec97644c3d791450f131dec813f"
+          run_step() {
+            local label="$1"; shift
+            local log="/tmp/ci-${label}.log"
+            if ! "$@" >"$log" 2>&1; then
+              cat "$log"
+              msg="$(tail -n 30 "$log" | tr '\n' ' ' | cut -c1-900)"
+              echo "::error title=${label}::${msg}"
+              exit 1
+            fi
+            cat "$log"
+          }
+          run_step rust-dataplane-authorise docker run --rm \
+            -v "$PWD/packages/rust-dataplane-authorise:/work" \
+            -w /work \
+            "$RUST_IMAGE" \
+            bash -euo pipefail -c '
+              rustup component add clippy rustfmt llvm-tools
+              echo "=== cargo fmt ==="
+              cargo fmt --all --check
+              echo "=== cargo clippy ==="
+              cargo clippy --all-targets -- -D warnings
+              echo "=== cargo test ==="
+              cargo test
+              echo "=== cargo llvm-cov ==="
+              cargo install cargo-llvm-cov --version 0.8.7 --locked
+              cargo llvm-cov --fail-under-lines 90
+              echo "=== cargo deny ==="
+              cargo install cargo-deny --version 0.18.9 --locked
+              cargo deny check
+            '
