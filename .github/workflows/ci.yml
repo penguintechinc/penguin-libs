@@ -62,8 +62,8 @@ jobs:
             case "${BASE_REF:-}" in
               release/*) rel_pkg="$(printf '%s' "$BASE_REF" | cut -d/ -f2)" ;;
             esac
-            if [ "$rel_pkg" = "rust-tools-host" ] && [ -d "packages/rust-tools-sdk" ]; then
-              rel_pkg="rust-tools-sdk"
+            if [ "$rel_pkg" = "rust-tools-host" ] && [ -d "packages/rust-dataplane-tools-sdk" ]; then
+              rel_pkg="rust-dataplane-tools-sdk"
             fi
           fi
           if [ "$EVENT_NAME" = "pull_request" ]; then
@@ -92,8 +92,8 @@ jobs:
               refs/heads/release/*) push_pkg="$(printf '%s' "$REF" | cut -d/ -f4)" ;;
               *) run_all=true ;;
             esac
-            if [ "$push_pkg" = "rust-tools-host" ] && [ -d "packages/rust-tools-sdk" ]; then
-              push_pkg="rust-tools-sdk"
+            if [ "$push_pkg" = "rust-tools-host" ] && [ -d "packages/rust-dataplane-tools-sdk" ]; then
+              push_pkg="rust-dataplane-tools-sdk"
             fi
           fi
           expected=0
@@ -122,7 +122,7 @@ jobs:
               build-react-hooks) pkgs="react-hooks" ;;
               build-python-split) pkgs="python-crypto python-security python-http python-libs" ;;
               build-go-split) pkgs="go-logging go-common go-dal go-xdp go-numa" ;;
-              build-rust-tools-host) pkgs="rust-tools-sdk" ;;
+              build-rust-tools-host) pkgs="rust-dataplane-tools-sdk" ;;
               *) echo "::error::no package map for $job"; exit 1 ;;
             esac
             # skip packages absent on this line (no vacuous job, no missing-dir failure)
@@ -864,15 +864,30 @@ jobs:
         run: |
           set -euo pipefail
           RUST_IMAGE="rust:1.97.1@sha256:b1b3c9c0d921d7fa0a6d1f9ec7e4eab87f8c8ec97644c3d791450f131dec813f"
-          docker run --rm \
-            -v "$PWD/packages/rust-tools-sdk:/work" \
+          run_step() {
+            local label="$1"; shift
+            local log="/tmp/ci-${label}.log"
+            if ! "$@" >"$log" 2>&1; then
+              cat "$log"
+              msg="$(tail -n 30 "$log" | tr '\n' ' ' | cut -c1-900)"
+              echo "::error title=${label}::${msg}"
+              exit 1
+            fi
+            cat "$log"
+          }
+          run_step rust-dataplane-tools-sdk docker run --rm \
+            -v "$PWD/packages/rust-dataplane-tools-sdk:/work" \
             -w /work \
             "$RUST_IMAGE" \
             bash -euo pipefail -c '
               rustup component add clippy rustfmt
+              echo "=== cargo fmt ==="
               cargo fmt --all --check
+              echo "=== cargo clippy ==="
               cargo clippy --workspace --all-targets -- -D warnings
+              echo "=== cargo test ==="
               cargo test --workspace
+              echo "=== cargo deny ==="
               cargo install cargo-deny --version 0.18.9 --locked
               cargo deny check
             '
