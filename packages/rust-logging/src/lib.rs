@@ -9,7 +9,7 @@
 //!
 //! fn main() {
 //!     let cfg = ServiceConfig::from_env("svc-process");
-//!     let (_guard, _level_handle, registry) = init(cfg);
+//!     let (_guard, _level_handle, registry) = init(cfg).expect("telemetry init");
 //!     tracing::info!("svc-process starting");
 //!     let health_state = health::HealthState::new(registry, || health::HealthReport {
 //!         status: "ok".to_string(),
@@ -31,12 +31,14 @@ pub mod health;
 mod layer;
 pub mod level;
 pub mod sanitize;
+pub mod span_sanitizer;
 pub mod telemetry;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
 pub use config::{OtlpProtocol, ServiceConfig};
 pub use level::{LevelError, LevelHandle};
+pub use error::InitError;
 pub use telemetry::{init, TelemetryGuard};
 
 /// The crate's own version, exposed so a service can report it on `/health`

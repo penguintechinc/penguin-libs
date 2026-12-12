@@ -10,12 +10,13 @@ use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMetrics};
 use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
-use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider};
+use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SimpleSpanProcessor};
 use opentelemetry_sdk::Resource;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
 use crate::layer::SanitizingLayer;
+use crate::span_sanitizer::SanitizingSpanProcessor;
 
 /// Counts of telemetry received by the in-memory exporters -- the
 /// denominators `testing.md` Telemetry Validation requires a smoke test to
@@ -133,9 +134,12 @@ pub fn init_test_telemetry(service_name: &str) -> TestTelemetry {
         .with_resource(res.clone())
         .with_simple_exporter(log_exporter.clone())
         .build();
+    // Same sanitizing wrapper production uses, so tests see exported spans.
+    let span_processor =
+        SanitizingSpanProcessor::new(SimpleSpanProcessor::new(span_exporter.clone()));
     let tracer_provider = SdkTracerProvider::builder()
         .with_resource(res.clone())
-        .with_simple_exporter(span_exporter.clone())
+        .with_span_processor(span_processor)
         .build();
     let meter_provider = SdkMeterProvider::builder()
         .with_resource(res)

@@ -139,14 +139,26 @@ impl SanitizingLayer {
         Self { otel_logger }
     }
 
-    fn write_stdout(&self, level: &Level, target: &str, sanitized: &Map<String, Value>) {
+    /// Builds the stdout JSON line. Reserved envelope keys are inserted
+    /// AFTER the event fields so a caller field named `level`/`target`/
+    /// `timestamp` cannot spoof them.
+    fn build_line(
+        level: &Level,
+        target: &str,
+        sanitized: &Map<String, Value>,
+    ) -> Map<String, Value> {
         let mut line = Map::with_capacity(sanitized.len() + 3);
-        line.insert("timestamp".to_string(), Value::String(iso_timestamp_now()));
-        line.insert("level".to_string(), Value::String(level.to_string()));
-        line.insert("target".to_string(), Value::String(target.to_string()));
         for (key, value) in sanitized {
             line.insert(key.clone(), value.clone());
         }
+        line.insert("timestamp".to_string(), Value::String(iso_timestamp_now()));
+        line.insert("level".to_string(), Value::String(level.to_string()));
+        line.insert("target".to_string(), Value::String(target.to_string()));
+        line
+    }
+
+    fn write_stdout(&self, level: &Level, target: &str, sanitized: &Map<String, Value>) {
+        let line = Self::build_line(level, target, sanitized);
         // A dead/broken stdout must never crash the service -- see
         // rules/critical-rules.md Observability ("A dead exporter never
         // breaks the app"), which this crate extends to the stdout sink
@@ -198,6 +210,21 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reserved_envelope_keys_cannot_be_spoofed_by_event_fields() {
+        let mut fields = Map::new();
+        fields.insert("level".to_string(), Value::String("FAKE".to_string()));
+        fields.insert("target".to_string(), Value::String("fake".to_string()));
+        fields.insert("timestamp".to_string(), Value::String("fake".to_string()));
+        fields.insert("kept".to_string(), Value::String("yes".to_string()));
+        let line = SanitizingLayer::build_line(&Level::WARN, "real::target", &fields);
+        assert_eq!(line["level"], Value::String("WARN".to_string()));
+        assert_eq!(line["target"], Value::String("real::target".to_string()));
+        assert_ne!(line["timestamp"], Value::String("fake".to_string()));
+        assert_eq!(line["kept"], Value::String("yes".to_string()));
+    }
+
     use opentelemetry::logs::LoggerProvider as _;
     use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
     use tracing_subscriber::layer::SubscriberExt as _;
