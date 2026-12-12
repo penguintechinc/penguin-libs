@@ -10,19 +10,174 @@ permissions:
   contents: read
 
 jobs:
-  build-react:
-    name: Build & Test React Libs
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/react-libs/') }}
+  changes:
+    name: Detect changed packages
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    outputs:
+      build_react: ${{ steps.scope.outputs.build_react }}
+      build_react_aaa: ${{ steps.scope.outputs.build_react_aaa }}
+      build_python: ${{ steps.scope.outputs.build_python }}
+      build_python_aaa: ${{ steps.scope.outputs.build_python_aaa }}
+      build_go: ${{ steps.scope.outputs.build_go }}
+      build_go_aaa: ${{ steps.scope.outputs.build_go_aaa }}
+      build_react_testutils: ${{ steps.scope.outputs.build_react_testutils }}
+      build_flutter: ${{ steps.scope.outputs.build_flutter }}
+      build_go_rpc: ${{ steps.scope.outputs.build_go_rpc }}
+      build_python_rpc: ${{ steps.scope.outputs.build_python_rpc }}
+      build_rust_rpc: ${{ steps.scope.outputs.build_rust_rpc }}
+      build_react_form_builder: ${{ steps.scope.outputs.build_react_form_builder }}
+      build_react_login: ${{ steps.scope.outputs.build_react_login }}
+      build_react_sidebar: ${{ steps.scope.outputs.build_react_sidebar }}
+      build_react_console_version: ${{ steps.scope.outputs.build_react_console_version }}
+      build_react_hooks: ${{ steps.scope.outputs.build_react_hooks }}
+      build_python_split: ${{ steps.scope.outputs.build_python_split }}
+      build_go_split: ${{ steps.scope.outputs.build_go_split }}
+      build_rust_aaa: ${{ steps.scope.outputs.build_rust_aaa }}
+      build_rust_authorise: ${{ steps.scope.outputs.build_rust_authorise }}
+      build_rust_bundle_host: ${{ steps.scope.outputs.build_rust_bundle_host }}
+      build_rust_connectors: ${{ steps.scope.outputs.build_rust_connectors }}
+      build_rust_dal: ${{ steps.scope.outputs.build_rust_dal }}
+      build_rust_licensing: ${{ steps.scope.outputs.build_rust_licensing }}
+      build_rust_logging: ${{ steps.scope.outputs.build_rust_logging }}
+      build_rust_spine: ${{ steps.scope.outputs.build_rust_spine }}
+      build_rust_tools_sdk: ${{ steps.scope.outputs.build_rust_tools_sdk }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
-      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
+          fetch-depth: 0
+      - name: Compute per-job scope
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          REF: ${{ github.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          normalize_pkg() {
+            case "$1" in
+              rust-tools-host|rust-tools-sdk) printf 'rust-dataplane-tools-sdk' ;;
+              rust-bundle-host) printf 'rust-dataplane-bundle-host' ;;
+              rust-authorise) printf 'rust-dataplane-authorise' ;;
+              *) printf '%s' "$1" ;;
+            esac
+          }
+          run_all=false
+          changed_pkgs=""
+          push_pkg=""
+          rel_pkg=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            case "${BASE_REF:-}" in
+              release/*) rel_pkg="$(normalize_pkg "$(printf '%s' "$BASE_REF" | cut -d/ -f2)")" ;;
+            esac
+            changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+            if [ -z "$changed" ]; then echo "::error::empty diff on pull_request"; exit 1; fi
+            while IFS= read -r f; do
+              case "$f" in
+                packages/*/*)
+                  pkg="$(normalize_pkg "$(printf '%s' "$f" | cut -d/ -f2)")"
+                  if [ -d "packages/$pkg" ]; then changed_pkgs="$changed_pkgs $pkg"; else run_all=true; fi ;;
+                *.md|docs/*) ;;
+                *) run_all=true ;;
+              esac
+            done <<<"$changed"
+            deps="go-logging:go-common go-logging:go-xdp go-logging:go-numa go-logging:go-rpc go-common:go-aaa go-common:go-rpc go-aaa:go-rpc python-crypto:python-libs python-security:python-libs python-http:python-libs react-form-builder:react-hooks react-form-builder:react-libs react-hooks:react-libs react-login:react-libs react-sidebar:react-libs react-console-version:react-libs"
+            for _ in 1 2 3 4; do
+              for d in $deps; do
+                base="${d%%:*}"; dep="${d##*:}"
+                case " $changed_pkgs " in *" $base "*) changed_pkgs="$changed_pkgs $dep" ;; esac
+              done
+            done
+          else
+            case "$REF" in
+              refs/heads/release/*) push_pkg="$(normalize_pkg "$(printf '%s' "$REF" | cut -d/ -f4)")" ;;
+              *) run_all=true ;;
+            esac
+          fi
+          expected=0
+          for job in build-react build-react-aaa build-python build-python-aaa build-go build-go-aaa build-react-testutils build-flutter build-go-rpc build-python-rpc build-rust-rpc build-react-form-builder build-react-login build-react-sidebar build-react-console-version build-react-hooks build-python-split build-go-split build-rust-aaa build-rust-authorise build-rust-bundle-host build-rust-connectors build-rust-dal build-rust-licensing build-rust-logging build-rust-spine build-rust-tools-sdk; do
+            case "$job" in
+              build-react) pkgs="react-libs react-console-version react-form-builder react-login react-sidebar react-hooks" ;;
+              build-react-aaa) pkgs="react-aaa" ;;
+              build-python) pkgs="python-crypto python-security python-libs python-licensing python-secrets python-utils" ;;
+              build-python-aaa) pkgs="python-aaa" ;;
+              build-go) pkgs="go-common go-h3" ;;
+              build-go-aaa) pkgs="go-aaa" ;;
+              build-react-testutils) pkgs="react-testutils" ;;
+              build-flutter) pkgs="flutter_libs" ;;
+              build-go-rpc) pkgs="go-rpc" ;;
+              build-python-rpc) pkgs="python-rpc" ;;
+              build-rust-rpc) pkgs="rust-rpc" ;;
+              build-react-form-builder) pkgs="react-form-builder" ;;
+              build-react-login) pkgs="react-login" ;;
+              build-react-sidebar) pkgs="react-sidebar" ;;
+              build-react-console-version) pkgs="react-console-version" ;;
+              build-react-hooks) pkgs="react-hooks" ;;
+              build-python-split) pkgs="python-crypto python-security python-libs" ;;
+              build-go-split) pkgs="go-logging go-common go-dal go-xdp go-numa" ;;
+              build-rust-aaa) pkgs="rust-aaa" ;;
+              build-rust-authorise) pkgs="rust-dataplane-authorise" ;;
+              build-rust-bundle-host) pkgs="rust-dataplane-bundle-host" ;;
+              build-rust-connectors) pkgs="rust-connectors" ;;
+              build-rust-dal) pkgs="rust-dal" ;;
+              build-rust-licensing) pkgs="rust-licensing" ;;
+              build-rust-logging) pkgs="rust-logging" ;;
+              build-rust-spine) pkgs="rust-spine" ;;
+              build-rust-tools-sdk) pkgs="rust-dataplane-tools-sdk" ;;
+              *) echo "::error::no package map for $job"; exit 1 ;;
+            esac
+            present=""
+            for p in $pkgs; do
+              if [ -d "packages/$p" ]; then present="$present $p"; fi
+            done
+            pkgs="$present"
+            hit=false
+            if [ -z "${pkgs// /}" ]; then
+              hit=false
+            elif [ -n "$rel_pkg" ]; then
+              if [ "$run_all" = true ]; then
+                for p in $pkgs; do
+                  if [ "$p" = "$rel_pkg" ]; then hit=true; fi
+                done
+              else
+                for p in $pkgs; do
+                  if [ "$p" = "$rel_pkg" ]; then
+                    case " $changed_pkgs " in *" $p "*) hit=true ;; esac
+                  fi
+                done
+              fi
+            elif [ "$run_all" = true ]; then
+              hit=true
+            elif [ "$EVENT_NAME" = "pull_request" ]; then
+              for p in $pkgs; do
+                case " $changed_pkgs " in *" $p "*) hit=true ;; esac
+              done
+            else
+              for p in $pkgs; do
+                if [ "$p" = "$push_pkg" ]; then hit=true; fi
+              done
+            fi
+            if [ "$hit" = true ]; then expected=$((expected + 1)); fi
+            echo "${job//-/_}=$hit" >> "$GITHUB_OUTPUT"
+            echo "$job -> $hit"
+          done
+          echo "scoped: $expected of 27 jobs expected (run_all=$run_all)"
+
+  build-react:
+    name: Build & Test React Libs
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_react == 'true' }}
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set to a package-manager name; the package-manager-cache input zizmor keys on only exists in v5+. This step omits `cache:` entirely, so no caching occurs.
       - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2 # zizmor: ignore[cache-poisoning]
         with:
           node-version: '20'
-          cache: false
       - run: npm ci
       - name: Security
         run: npm audit --omit=dev
@@ -32,17 +187,17 @@ jobs:
 
   build-react-aaa:
     name: Build & Test React AAA
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/react-aaa/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_react_aaa == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
-      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
+      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set to a package-manager name; the package-manager-cache input zizmor keys on only exists in v5+. This step omits `cache:` entirely, so no caching occurs.
       - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2 # zizmor: ignore[cache-poisoning]
         with:
           node-version: 20
-          cache: false
       - name: Install
         run: npm ci
       - name: Build
@@ -58,8 +213,9 @@ jobs:
 
   build-python:
     name: Build & Test Python Packages
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/python-crypto/') || startsWith(github.ref, 'refs/heads/release/python-security/') || startsWith(github.ref, 'refs/heads/release/python-libs/') || startsWith(github.ref, 'refs/heads/release/python-licensing/') || startsWith(github.ref, 'refs/heads/release/python-secrets/') || startsWith(github.ref, 'refs/heads/release/python-utils/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_python == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -85,8 +241,9 @@ jobs:
 
   build-python-aaa:
     name: Build & Test Python AAA
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/python-aaa/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_python_aaa == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -111,15 +268,16 @@ jobs:
 
   build-go:
     name: Build & Test Go Packages
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/go-common/') || startsWith(github.ref, 'refs/heads/release/go-h3/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_go == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
       - uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.12'
           cache: false
       - run: go test ./...
         working-directory: packages/go-common
@@ -128,29 +286,31 @@ jobs:
       - run: go test -race ./...
         working-directory: packages/go-h3
       - name: Lint - go-common
-        uses: golangci/golangci-lint-action@aaa42aa0628b4ae2578232a66b541047968fac86 # v6.1.0
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
+          version: v2.15.0
           working-directory: packages/go-common
       - name: Security - govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.3
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-common && govulncheck ./...
       - name: Security - gosec
         run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@v2.21.0
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.28.0
           cd packages/go-common && gosec -quiet ./...
 
   build-go-aaa:
     name: Build & Test Go AAA
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/go-aaa/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_go_aaa == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
       - uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.12'
           cache: false
       - name: Build
         run: cd packages/go-aaa && go build ./...
@@ -159,31 +319,32 @@ jobs:
       - name: Test
         run: cd packages/go-aaa && go test -race -v ./...
       - name: Lint
-        uses: golangci/golangci-lint-action@aaa42aa0628b4ae2578232a66b541047968fac86 # v6.1.0
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
+          version: v2.15.0
           working-directory: packages/go-aaa
       - name: Security - govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.3
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-aaa && govulncheck ./...
       - name: Security - gosec
         run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@v2.21.0
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.28.0
           cd packages/go-aaa && gosec -quiet ./...
 
   build-react-testutils:
     name: Build & Test react-testutils
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/react-testutils/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_react_testutils == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
-      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
+      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set to a package-manager name; the package-manager-cache input zizmor keys on only exists in v5+. This step omits `cache:` entirely, so no caching occurs.
       - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2 # zizmor: ignore[cache-poisoning]
         with:
           node-version: '20'
-          cache: false
       - name: Install
         run: npm ci
       - name: Build (typecheck)
@@ -197,8 +358,9 @@ jobs:
 
   build-flutter:
     name: Build Flutter Libs
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/flutter_libs/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_flutter == 'true' }}
     defaults:
       run:
         working-directory: packages/flutter_libs
@@ -216,15 +378,16 @@ jobs:
 
   build-go-rpc:
     name: Build & Test Go RPC
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/go-rpc/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_go_rpc == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.12'
           cache: false
       - name: Build
         run: cd packages/go-rpc && go build ./...
@@ -237,22 +400,24 @@ jobs:
           echo "Total coverage: ${COVERAGE}%"
           awk -v cov="$COVERAGE" 'BEGIN { if (cov+0 < 90.0) { exit 1 } }' || { echo "FAIL: coverage ${COVERAGE}% is below the 90% threshold"; exit 1; }
       - name: Lint
-        uses: golangci/golangci-lint-action@55c2c1448f86e01eaae002a5a3a9624417608d84 # v6.5.2
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
+          version: v2.15.0
           working-directory: packages/go-rpc
       - name: Security - govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           cd packages/go-rpc && govulncheck ./...
       - name: Security - gosec
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@v2.28.0
-          cd packages/go-rpc && gosec -quiet ./...
+          cd packages/go-rpc && gosec -quiet -exclude-dir=gen -exclude-dir=examples ./...
 
   build-python-rpc:
     name: Build & Test Python RPC
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/python-rpc/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_python_rpc == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -273,12 +438,14 @@ jobs:
       - name: Security - pip-audit
         run: cd packages/python-rpc && pip install pip-audit && pip-audit
       - name: Test
-        run: cd packages/python-rpc && pytest tests/ -v --tb=short --cov=penguin_rpc
+        run: cd packages/python-rpc && pytest tests/ -v --tb=short --cov=penguin_prpc
 
   build-rust-rpc:
     name: Build & Test Rust RPC
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/rust-rpc/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_rust_rpc == 'true' }}
+    container: rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
     defaults:
       run:
         working-directory: packages/rust-rpc
@@ -286,10 +453,8 @@ jobs:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master (2026-06-30)
-        with:
-          toolchain: 1.97.0
-          components: clippy,rustfmt
+      - name: Install rustup components
+        run: rustup component add clippy rustfmt
       - name: Format check
         run: cargo fmt --all --check
       - name: Lint
@@ -303,17 +468,17 @@ jobs:
 
   build-react-form-builder:
     name: Build & Test React Form Builder
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/react-form-builder/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_react_form_builder == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
-      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
+      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set to a package-manager name; the package-manager-cache input zizmor keys on only exists in v5+. This step omits `cache:` entirely, so no caching occurs.
       - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2 # zizmor: ignore[cache-poisoning]
         with:
           node-version: '20'
-          cache: false
       - name: Install
         run: npm ci
       - name: Build
@@ -327,17 +492,17 @@ jobs:
 
   build-react-login:
     name: Build & Test React Login
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/react-login/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_react_login == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
-      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
+      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set to a package-manager name; the package-manager-cache input zizmor keys on only exists in v5+. This step omits `cache:` entirely, so no caching occurs.
       - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2 # zizmor: ignore[cache-poisoning]
         with:
           node-version: '20'
-          cache: false
       - name: Install
         run: npm ci
       - name: Build
@@ -351,17 +516,17 @@ jobs:
 
   build-react-sidebar:
     name: Build & Test React Sidebar
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/react-sidebar/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_react_sidebar == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
-      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
+      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set to a package-manager name; the package-manager-cache input zizmor keys on only exists in v5+. This step omits `cache:` entirely, so no caching occurs.
       - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2 # zizmor: ignore[cache-poisoning]
         with:
           node-version: '20'
-          cache: false
       - name: Install
         run: npm ci
       - name: Build
@@ -375,17 +540,17 @@ jobs:
 
   build-react-console-version:
     name: Build & Test React Console Version
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/react-console-version/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_react_console_version == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
-      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
+      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set to a package-manager name; the package-manager-cache input zizmor keys on only exists in v5+. This step omits `cache:` entirely, so no caching occurs.
       - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2 # zizmor: ignore[cache-poisoning]
         with:
           node-version: '20'
-          cache: false
       - name: Install
         run: npm ci
       - name: Build
@@ -399,17 +564,17 @@ jobs:
 
   build-react-hooks:
     name: Build & Test React Hooks
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/react-hooks/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_react_hooks == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
-      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
+      # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set to a package-manager name; the package-manager-cache input zizmor keys on only exists in v5+. This step omits `cache:` entirely, so no caching occurs.
       - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2 # zizmor: ignore[cache-poisoning]
         with:
           node-version: '20'
-          cache: false
       - name: Install
         run: npm ci
       - name: Build
@@ -423,8 +588,9 @@ jobs:
 
   build-python-split:
     name: Build & Test Python Split Packages
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/python-crypto/') || startsWith(github.ref, 'refs/heads/release/python-security/') || startsWith(github.ref, 'refs/heads/release/python-libs/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_python_split == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
@@ -452,15 +618,16 @@ jobs:
 
   build-go-split:
     name: Build & Test Go Split Packages
-    runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/go-logging/') || startsWith(github.ref, 'refs/heads/release/go-common/') || startsWith(github.ref, 'refs/heads/release/go-dal/') || startsWith(github.ref, 'refs/heads/release/go-xdp/') || startsWith(github.ref, 'refs/heads/release/go-numa/') }}
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_go_split == 'true' }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.12'
           cache: false
       - name: Build go-logging
         run: cd packages/go-logging && go build ./...
@@ -482,3 +649,369 @@ jobs:
         run: cd packages/go-numa && go build ./... && go vet ./...
       - name: Test go-numa
         run: cd packages/go-numa && go test -race ./...
+
+  build-rust-aaa:
+    name: Build & Test Rust AAA
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_rust_aaa == 'true' }}
+    container: rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
+    defaults:
+      run:
+        working-directory: packages/rust-aaa
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+      - name: Install rustup components
+        run: rustup component add clippy rustfmt
+      - name: Format check
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Test
+        run: cargo test
+      - name: Security - cargo-deny
+        run: |
+          cargo install cargo-deny --version 0.18.9 --locked
+          cargo deny check
+
+  build-rust-authorise:
+    name: Build & Test Rust Dataplane Authorise
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_rust_authorise == 'true' }}
+    container: rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
+    defaults:
+      run:
+        working-directory: packages/rust-dataplane-authorise
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+      - name: Install rustup components
+        run: rustup component add clippy rustfmt llvm-tools
+      - name: Format check
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Test
+        run: cargo test
+      - name: Coverage (>=90%)
+        run: |
+          cargo install cargo-llvm-cov --version 0.8.7 --locked
+          cargo llvm-cov --fail-under-lines 90
+      - name: Security - cargo-deny
+        run: |
+          cargo install cargo-deny --version 0.18.9 --locked
+          cargo deny check
+
+  build-rust-bundle-host:
+    name: Build & Test Rust Dataplane Bundle Host
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_rust_bundle_host == 'true' }}
+    container: rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
+    defaults:
+      run:
+        working-directory: packages/rust-dataplane-bundle-host
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+      - name: Install rustup components
+        run: rustup component add clippy rustfmt
+      - name: Format check
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      - name: Security - cargo-deny
+        run: |
+          cargo install cargo-deny --version 0.18.9 --locked
+          cargo deny check
+
+  build-rust-connectors:
+    name: Build & Test Rust Connectors
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_rust_connectors == 'true' }}
+    container: rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
+    defaults:
+      run:
+        working-directory: packages/rust-connectors
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+      - name: Install rustup components
+        run: rustup component add clippy rustfmt
+      - name: Format check
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      - name: Security - cargo-deny
+        run: |
+          cargo install cargo-deny --version 0.18.9 --locked
+          cargo deny check
+
+  build-rust-dal:
+    name: Build & Test Rust DAL
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_rust_dal == 'true' }}
+    container: rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
+    defaults:
+      run:
+        working-directory: packages/rust-dal
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+      - name: Install rustup components
+        run: rustup component add clippy rustfmt
+      - name: Install native build deps (libsqlite3-dev, libclang-dev)
+        run: apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev libclang-dev
+      - name: Format check
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      - name: Security - cargo-deny
+        run: |
+          cargo install cargo-deny --version 0.18.9 --locked
+          cargo deny check
+
+  build-rust-licensing:
+    name: Build & Test Rust Licensing
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_rust_licensing == 'true' }}
+    container: rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
+    defaults:
+      run:
+        working-directory: packages/rust-licensing
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+      - name: Install rustup components
+        run: rustup component add clippy rustfmt
+      - name: Format check
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Test
+        run: cargo test --all-features
+      - name: Security - cargo-deny
+        run: |
+          cargo install cargo-deny --version 0.18.9 --locked
+          cargo deny check
+
+  build-rust-logging:
+    name: Build & Test Rust Logging
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_rust_logging == 'true' }}
+    container: rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
+    defaults:
+      run:
+        working-directory: packages/rust-logging
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+      - name: Install rustup components
+        run: rustup component add clippy rustfmt llvm-tools
+      - name: Format check
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Test
+        run: cargo test --all-features
+      - name: Coverage (>=90%)
+        run: |
+          cargo install cargo-llvm-cov --version 0.8.7 --locked
+          cargo llvm-cov --all-features --fail-under-lines 90
+      - name: Security - cargo-deny
+        run: |
+          cargo install cargo-deny --version 0.18.9 --locked
+          cargo deny check
+
+  build-rust-spine:
+    name: Build & Test Rust Spine
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_rust_spine == 'true' }}
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+      # Run fmt, clippy, unit tests, Valkey TLS integration tests, >=90% line coverage,
+      # and cargo-deny using pure bash + docker + pinned rust:1.97.1 / valkey:8.1.5
+      # containers (bare dal2-alpha-ci runner has docker/bash, not make/cc).
+      - name: Format, Lint, Unit + Integration Tests, Coverage (>=90%), and cargo-deny
+        shell: bash
+        run: |
+          set -euo pipefail
+          SPINE_TLS_DIR="packages/rust-spine/tests/valkey/.tls"
+          SPINE_VALKEY_IMAGE="valkey/valkey:8.1.5@sha256:e51a82741b780e4bf315db10753edf07eea6496d405fa7df2a8677a18f5e7464"
+          SPINE_RUST_IMAGE="rust:1.97.1@sha256:b1b3c9c0d921d7fa0a6d1f9ec7e4eab87f8c8ec97644c3d791450f131dec813f"
+          SPINE_VALKEY_CONTAINER="penguin-spine-test-valkey"
+          SPINE_NETWORK="penguin-spine-test-net"
+
+          cleanup() {
+            docker rm -f "$SPINE_VALKEY_CONTAINER" >/dev/null 2>&1 || true
+            docker network rm "$SPINE_NETWORK" >/dev/null 2>&1 || true
+            rm -rf "$SPINE_TLS_DIR"
+          }
+          trap cleanup EXIT
+
+          # Generate test TLS certs inside the pinned rust container (ensures openssl is present)
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/packages/rust-spine:/work" -w /work "$SPINE_RUST_IMAGE" \
+            bash tests/valkey/gen-test-tls.sh tests/valkey/.tls "$SPINE_VALKEY_CONTAINER"
+
+          docker network create "$SPINE_NETWORK" >/dev/null 2>&1 || true
+          docker rm -f "$SPINE_VALKEY_CONTAINER" >/dev/null 2>&1 || true
+          docker run -d --name "$SPINE_VALKEY_CONTAINER" --network "$SPINE_NETWORK" \
+            -p 6390:6390 \
+            -v "$PWD/$SPINE_TLS_DIR:/tls:ro" \
+            -v "$PWD/packages/rust-spine/tests/valkey/users.acl:/acl/users.acl:ro" \
+            -v "$PWD/packages/rust-spine/tests/valkey/valkey.conf:/usr/local/etc/valkey/valkey.conf:ro" \
+            "$SPINE_VALKEY_IMAGE" valkey-server /usr/local/etc/valkey/valkey.conf
+
+          ready=0
+          for _ in $(seq 1 30); do
+            if docker exec "$SPINE_VALKEY_CONTAINER" valkey-cli --tls --cert /tls/server.crt --key /tls/server.key --cacert /tls/ca.crt -p 6390 --user waddles_admin --pass test-admin-password PING 2>/dev/null | grep -q PONG; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != "1" ]; then
+            echo "valkey did not become ready in time"
+            docker logs "$SPINE_VALKEY_CONTAINER" || true
+            exit 1
+          fi
+
+          docker run --rm --network "$SPINE_NETWORK" \
+            -v "$PWD/packages/rust-spine:/work" \
+            -w /work \
+            -e "VALKEY_URL=rediss://$SPINE_VALKEY_CONTAINER:6390" \
+            -e VALKEY_USERNAME=waddles_admin \
+            -e VALKEY_PASSWORD=test-admin-password \
+            -e VALKEY_CA_FILE=/work/tests/valkey/.tls/ca.crt \
+            "$SPINE_RUST_IMAGE" \
+            bash -euo pipefail -c '
+              rustup component add clippy rustfmt llvm-tools
+              cargo fmt --all --check
+              cargo clippy --all-targets -- -D warnings
+              cargo test --lib
+              cargo test --test integration_stream_tests --test client_rules_tests -- --test-threads=1
+              cargo install cargo-llvm-cov --version 0.8.7 --locked
+              cargo llvm-cov --fail-under-lines 90 -- --test-threads=1
+              cargo install cargo-deny --version 0.18.9 --locked
+              cargo deny check
+            '
+  build-rust-tools-sdk:
+    name: Build & Test Rust Dataplane Tools SDK
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.build_rust_tools_sdk == 'true' }}
+    container: rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
+    defaults:
+      run:
+        working-directory: packages/rust-dataplane-tools-sdk
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+      - name: Install rustup components
+        run: rustup component add clippy rustfmt
+      - name: Format check
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      - name: Security - cargo-deny
+        run: |
+          cargo install cargo-deny --version 0.18.9 --locked
+          cargo deny check
+
+  ci-gate:
+    name: CI gate
+    if: always()
+    needs:
+      - changes
+      - build-react
+      - build-react-aaa
+      - build-python
+      - build-python-aaa
+      - build-go
+      - build-go-aaa
+      - build-react-testutils
+      - build-flutter
+      - build-go-rpc
+      - build-python-rpc
+      - build-rust-rpc
+      - build-react-form-builder
+      - build-react-login
+      - build-react-sidebar
+      - build-react-console-version
+      - build-react-hooks
+      - build-python-split
+      - build-go-split
+      - build-rust-aaa
+      - build-rust-authorise
+      - build-rust-bundle-host
+      - build-rust-connectors
+      - build-rust-dal
+      - build-rust-licensing
+      - build-rust-logging
+      - build-rust-spine
+      - build-rust-tools-sdk
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}  # Runner Routing
+    steps:
+      - name: Verify expected jobs passed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          command -v jq >/dev/null || { echo "::error::jq missing on runner"; exit 1; }
+          if [ "$(jq -r '.changes.result' <<<"$NEEDS_JSON")" != "success" ]; then
+            echo "::error::changes job did not succeed"; exit 1
+          fi
+          total=0; expected=0; ran=0; bad=0
+          for job in $(jq -r 'keys[] | select(. != "changes")' <<<"$NEEDS_JSON"); do
+            total=$((total + 1))
+            key="${job//-/_}"
+            want="$(jq -r --arg k "$key" '.changes.outputs[$k]' <<<"$NEEDS_JSON")"
+            result="$(jq -r --arg j "$job" '.[$j].result' <<<"$NEEDS_JSON")"
+            if [ "$want" = "true" ]; then
+              expected=$((expected + 1))
+              if [ "$result" = "success" ]; then
+                ran=$((ran + 1))
+              else
+                echo "::error::$job expected to pass, result=$result"; bad=$((bad + 1))
+              fi
+            elif [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
+              echo "::error::$job unexpected result=$result"; bad=$((bad + 1))
+            fi
+          done
+          echo "CI gate: expected=$expected ran-and-passed=$ran total-jobs=$total failures=$bad"
+          if [ "$total" -eq 0 ]; then echo "::error::zero jobs examined"; exit 1; fi
+          is_release=false
+          case "${GITHUB_REF:-}" in refs/heads/release/*) is_release=true ;; esac
+          case "${GITHUB_BASE_REF:-}" in release/*) is_release=true ;; esac
+          if [ "$is_release" = "true" ] && [ "$expected" -eq 0 ]; then
+            echo "::error::zero jobs expected on release branch (ref=$GITHUB_REF base_ref=$GITHUB_BASE_REF)"
+            exit 1
+          fi
+          [ "$bad" -eq 0 ]

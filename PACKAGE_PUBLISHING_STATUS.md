@@ -29,7 +29,7 @@ All 31 published artifacts in the penguin-libs monorepo are configured for autom
 | 16 | python-limiter | PyPI | penguin-limiter | `penguin-limiter-v*` | `publish-python-limiter` | ✅ Configured |
 | 17 | python-crypto | PyPI | penguin-crypto | `penguin-crypto-v*` | `publish-python-crypto.yml` | 🔜 Pending first publish |
 | 18 | python-security | PyPI | penguin-security | `penguin-security-v*` | `publish-python-security.yml` | 🔜 Pending first publish |
-| 19 | python-rpc | PyPI | penguin-rpc | `penguin-rpc-v*` | `publish-python-rpc` | 🔜 Pending first publish |
+| 19 | python-rpc | PyPI | penguin-prpc | `penguin-prpc-v*` | `publish-python-rpc` | 🔜 Pending first publish |
 | 21 | go-common | GitHub (go get) | github.com/.../go-common | `v*` | `validate-go-common` | ✅ Configured |
 | 22 | go-h3 | GitHub (go get) | github.com/.../go-h3 | `v*` | `validate-go-common` | ✅ Configured |
 | 23 | go-aaa | GitHub (go get) | github.com/.../go-aaa | `go-aaa-v*` | `validate-go-aaa` | ✅ Configured |
@@ -39,12 +39,22 @@ All 31 published artifacts in the penguin-libs monorepo are configured for autom
 | 27 | go-xdp | GitHub (go get) | github.com/.../go-xdp | `go-xdp-v*` | `validate-go-split` | 🔜 Pending first publish |
 | 28 | go-dal | GitHub (go get) | github.com/.../go-dal | `go-dal-v*` | `validate-go-split` | 🔜 Pending first publish |
 | 29 | flutter_libs | pub.dev | flutter_libs | `flutter-libs-v*` | `publish-flutter-libs` | ✅ Configured (dry-run) |
-| 30 | rust-rpc (penguin-rpc) | crates.io | penguin-rpc | `rust-rpc-v*` | `publish-rust-rpc` | 🔜 Pending first publish |
-| 31 | rust-rpc (penguin-h3-tower) | crates.io | penguin-h3-tower | `rust-rpc-v*` | `publish-rust-rpc` | 🔜 Pending first publish |
+| 30 | rust-rpc (penguin-rpc) | crates.io | penguin-rpc | `rust-rpc-v*` | `publish-rust-rpc` | 🔜 Pending first publish (MPL-2.0) |
+| 31 | rust-rpc (penguin-h3-tower) | crates.io | penguin-h3-tower | `rust-rpc-v*` | `publish-rust-rpc` | 🔜 Pending first publish (MPL-2.0) |
+| 32 | rust-aaa | crates.io | penguin-aaa | `rust-aaa-v*` | `publish-rust-aaa` | ✅ Configured (MIT) |
+| 33 | rust-dataplane-authorise | crates.io | rust-dataplane-authorise | `rust-dataplane-authorise-v*` | `publish-rust-authorise` | ✅ Configured (AGPL-3.0 custom preamble) |
+| 34 | rust-dataplane-bundle-host | crates.io | rust-dataplane-bundle-host | `rust-dataplane-bundle-host-v*` | `publish-rust-bundle-host` | ✅ Configured (AGPL-3.0 custom preamble) |
+| 35 | rust-connectors | crates.io | penguin-connector-{twitch,discord,slack,youtube,kick} | `rust-connectors-v*` | `publish-rust-connectors` | ✅ Configured (MPL-2.0) |
+| 36 | rust-dal | crates.io | penguin-dal | `rust-dal-v*` | `publish-rust-dal` | ✅ Configured (MIT) |
+| 37 | rust-licensing | crates.io | penguin-licensing | `rust-licensing-v*` | `publish-rust-licensing` | ✅ Configured (MIT) |
+| 38 | rust-logging | crates.io | penguin-logging | `rust-logging-v*` | `publish-rust-logging` | ✅ Configured (MIT) |
+| 39 | rust-spine | crates.io | penguin-spine | `penguin-spine-v*` | `publish-rust-spine` | ✅ Configured (MIT) |
+| 40 | rust-dataplane-tools-sdk | crates.io | rust-dataplane-tools-sdk, rust-dataplane-tools-sdk-macros | `rust-dataplane-tools-sdk-v*` | `publish-rust-tools-sdk` | ✅ Configured (MIT) |
 
-**Licensing:** every package in this table ships under **MIT** except the pRPC packages
-(`python-rpc`, `go-rpc`, `rust-rpc`), which are **Apache-2.0**. The root `LICENSE` (MIT) is
-vendored into each package directory.
+**Licensing:** every package in this table ships under **MIT** except:
+- `rust-dataplane-bundle-host` (0.7.0) and `rust-dataplane-authorise` (0.1.0), which ship under **AGPL-3.0 custom preamble** (`license-file = "LICENSE"`).
+- `rust-connectors` (0.1.0) and `rust-rpc` (0.1.0), which ship under **MPL-2.0**.
+- `python-rpc` and `go-rpc`, which ship under **Apache-2.0**.
 
 ## Changes Made
 
@@ -151,7 +161,7 @@ GitHub UI: **Actions → Publish Packages → Run workflow → Select package**
 - `penguin-limiter` (python-limiter)
 - `penguin-crypto` (python-crypto) ← **NEW**
 - `penguin-security` (python-security) ← **NEW**
-- `penguin-rpc` (python-rpc, Apache-2.0)
+- `penguin-prpc` (python-rpc, Apache-2.0)
 
 ### npm (public registry)
 

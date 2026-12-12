@@ -32,6 +32,7 @@ on:
       - 'penguin-dal-v*'
       - 'penguin-email-v*'
       - 'penguin-limiter-v*'
+      - 'penguin-security-v*'
       - 'flutter-libs-v*'
       - 'go-aaa-v*'
       - 'go-common-v*'
@@ -40,9 +41,18 @@ on:
       - 'go-xdp-v*'
       - 'go-numa-v*'
       - 'go-dal-v*'
-      - 'penguin-rpc-v*'
+      - 'penguin-prpc-v*'
       - 'rust-rpc-v*'
       - 'go-rpc-v*'
+      - 'rust-dataplane-bundle-host-v*'
+      - 'penguin-spine-v*'
+      - 'rust-aaa-v*'
+      - 'rust-connectors-v*'
+      - 'rust-dal-v*'
+      - 'rust-licensing-v*'
+      - 'rust-logging-v*'
+      - 'rust-dataplane-authorise-v*'
+      - 'rust-dataplane-tools-sdk-v*'
       - 'v*'
   workflow_dispatch:
     inputs:
@@ -68,10 +78,20 @@ on:
           - python-dal
           - python-email
           - python-limiter
+          - python-security
           - flutter-libs
           - python-rpc
           - rust-rpc
           - go-rpc
+          - rust-dataplane-bundle-host
+          - rust-spine
+          - rust-aaa
+          - rust-connectors
+          - rust-dal
+          - rust-licensing
+          - rust-logging
+          - rust-dataplane-authorise
+          - rust-dataplane-tools-sdk
           - all
 
 permissions:
@@ -87,6 +107,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    environment: npm-publish
     if: |
       github.event_name == 'workflow_dispatch' &&
       (github.event.inputs.package == 'react-libs' || github.event.inputs.package == 'all') ||
@@ -102,6 +123,12 @@ jobs:
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+        with:
+          require-main-on-non-tag: 'true'
 
       # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
       - name: Setup Node.js
@@ -110,7 +137,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -382,7 +408,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.12'
           cache: false
 
       - name: Download dependencies
@@ -579,6 +605,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    environment: npm-publish
     if: |
       github.event_name == 'workflow_dispatch' &&
       (github.event.inputs.package == 'react-aaa' || github.event.inputs.package == 'all') ||
@@ -594,6 +621,12 @@ jobs:
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+        with:
+          require-main-on-non-tag: 'true'
 
       # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
       - name: Setup Node.js
@@ -602,7 +635,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -650,7 +682,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.12'
           cache: false
 
       - name: Download dependencies
@@ -680,6 +712,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    environment: npm-publish
     if: |
       github.event_name == 'workflow_dispatch' &&
       (github.event.inputs.package == 'react-testutils' || github.event.inputs.package == 'all') ||
@@ -695,6 +728,12 @@ jobs:
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+        with:
+          require-main-on-non-tag: 'true'
 
       # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
       - name: Setup Node.js
@@ -703,7 +742,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -838,7 +876,63 @@ jobs:
           echo "**Registry**: PyPI (trusted publishing)" >> $GITHUB_STEP_SUMMARY
 
   # ============================================
-  # Python RPC (penguin-rpc) - PyPI
+  # Python Security (penguin-security) - PyPI
+  # ============================================
+  publish-python-security:
+    name: Publish penguin-security
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    environment: pypi
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      (github.event.inputs.package == 'python-security' || github.event.inputs.package == 'all') ||
+      startsWith(github.ref, 'refs/tags/penguin-security-v') ||
+      startsWith(github.ref, 'refs/tags/v')
+
+    defaults:
+      run:
+        working-directory: packages/python-security
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@82c7e631bb3cdc910f68e0081d67478d79c6982d # v5.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install build twine
+
+      - name: Build package
+        run: python -m build
+
+      - name: Check package
+        run: twine check dist/*
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+        with:
+          packages-dir: packages/python-security/dist/
+
+      - name: Create release summary
+        run: |
+          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          echo "## Published Package" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Package**: penguin-security" >> $GITHUB_STEP_SUMMARY
+          echo "**Version**: $VERSION" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: PyPI (trusted publishing)" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # Python RPC (penguin-prpc) - PyPI
   # ============================================
   publish-python-rpc:
     name: Publish Python RPC
@@ -851,7 +945,7 @@ jobs:
     if: |
       github.event_name == 'workflow_dispatch' &&
       github.event.inputs.package == 'python-rpc' ||
-      startsWith(github.ref, 'refs/tags/penguin-rpc-v')
+      startsWith(github.ref, 'refs/tags/penguin-prpc-v')
 
     defaults:
       run:
@@ -889,7 +983,7 @@ jobs:
           VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
           echo "## Published Package" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Package**: penguin-rpc" >> $GITHUB_STEP_SUMMARY
+          echo "**Package**: penguin-prpc" >> $GITHUB_STEP_SUMMARY
           echo "**Version**: $VERSION" >> $GITHUB_STEP_SUMMARY
           echo "**Registry**: PyPI (trusted publishing)" >> $GITHUB_STEP_SUMMARY
 
@@ -918,7 +1012,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5.0.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.12'
           cache: false
 
       - name: Download dependencies
@@ -945,10 +1039,14 @@ jobs:
   publish-rust-rpc:
     name: Publish Rust RPC
     runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-rpc` with required reviewers and a
+    # deployment tag rule (rust-rpc-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: penguin-h3-tower, penguin-rpc.
+    environment: crates-rpc
     permissions:
       contents: read
       id-token: write
-    # v* and package=='all' deliberately excluded until first real release (Phase 5) — scaffolds must not auto-publish
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
     if: |
       github.event_name == 'workflow_dispatch' &&
       github.event.inputs.package == 'rust-rpc' ||
@@ -963,23 +1061,37 @@ jobs:
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
 
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master (2026-06-30)
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
-          toolchain: 1.97.0
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        uses: ./.github/actions/verify-cargo-tag
+        with:
+          tag-prefix: rust-rpc-v
+          packages: penguin-h3-tower penguin-rpc
+          working-directory: packages/rust-rpc
 
       - name: Authenticate with crates.io
         id: crates-auth
         uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
 
       - name: Publish penguin-h3-tower
-        run: cargo publish -p penguin-h3-tower --locked
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-h3-tower --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
-
       - name: Publish penguin-rpc
-        run: cargo publish -p penguin-rpc --locked
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-rpc --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
 
@@ -991,6 +1103,137 @@ jobs:
           echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
 
   # ============================================
+  # Rust Dataplane Bundle Host (rust-dataplane-bundle-host) - crates.io
+  # ============================================
+  publish-rust-bundle-host:
+    name: Publish Rust Dataplane Bundle Host
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-bundle-host` with required reviewers and a
+    # deployment tag rule (rust-dataplane-bundle-host-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: rust-dataplane-bundle-host.
+    environment: crates-bundle-host
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-dataplane-bundle-host' ||
+      startsWith(github.ref, 'refs/tags/rust-dataplane-bundle-host-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-dataplane-bundle-host
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        uses: ./.github/actions/verify-cargo-tag
+        with:
+          tag-prefix: rust-dataplane-bundle-host-v
+          packages: rust-dataplane-bundle-host
+          working-directory: packages/rust-dataplane-bundle-host
+
+      - name: Verify AGPL-3.0 custom-preamble license
+        uses: ./.github/actions/verify-agpl3-license
+        with:
+          package-dir: packages/rust-dataplane-bundle-host
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish rust-dataplane-bundle-host
+        run: |
+          set -euo pipefail
+          cargo publish -p rust-dataplane-bundle-host --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: rust-dataplane-bundle-host" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # Rust Spine (penguin-spine) - crates.io
+  # ============================================
+  publish-rust-spine:
+    name: Publish Rust Spine
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-spine` with required reviewers and a
+    # deployment tag rule (penguin-spine-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: penguin-spine.
+    environment: crates-spine
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-spine' ||
+      startsWith(github.ref, 'refs/tags/penguin-spine-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-spine
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        uses: ./.github/actions/verify-cargo-tag
+        with:
+          tag-prefix: penguin-spine-v
+          packages: penguin-spine
+          working-directory: packages/rust-spine
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish penguin-spine
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-spine --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: penguin-spine" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
   # React Form Builder - npm (public registry)
   # ============================================
   publish-react-form-builder:
@@ -999,6 +1242,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    environment: npm-publish
     if: |
       github.event_name == 'workflow_dispatch' &&
       (github.event.inputs.package == 'react-form-builder' || github.event.inputs.package == 'all') ||
@@ -1014,6 +1258,12 @@ jobs:
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+        with:
+          require-main-on-non-tag: 'true'
 
       # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
       - name: Setup Node.js
@@ -1022,7 +1272,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -1056,6 +1305,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    environment: npm-publish
     if: |
       github.event_name == 'workflow_dispatch' &&
       (github.event.inputs.package == 'react-login' || github.event.inputs.package == 'all') ||
@@ -1071,6 +1321,12 @@ jobs:
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+        with:
+          require-main-on-non-tag: 'true'
 
       # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
       - name: Setup Node.js
@@ -1079,7 +1335,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -1113,6 +1368,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    environment: npm-publish
     if: |
       github.event_name == 'workflow_dispatch' &&
       (github.event.inputs.package == 'react-sidebar' || github.event.inputs.package == 'all') ||
@@ -1128,6 +1384,12 @@ jobs:
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+        with:
+          require-main-on-non-tag: 'true'
 
       # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
       - name: Setup Node.js
@@ -1136,7 +1398,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -1170,6 +1431,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    environment: npm-publish
     if: |
       github.event_name == 'workflow_dispatch' &&
       (github.event.inputs.package == 'react-console-version' || github.event.inputs.package == 'all') ||
@@ -1185,6 +1447,12 @@ jobs:
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+        with:
+          require-main-on-non-tag: 'true'
 
       # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
       - name: Setup Node.js
@@ -1193,7 +1461,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -1227,6 +1494,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    environment: npm-publish
     if: |
       github.event_name == 'workflow_dispatch' &&
       (github.event.inputs.package == 'react-hooks' || github.event.inputs.package == 'all') ||
@@ -1242,6 +1510,12 @@ jobs:
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+        with:
+          require-main-on-non-tag: 'true'
 
       # zizmor cache-poisoning false positive: setup-node v4.0.2 caches nothing unless `cache:` is set (explicitly false below); the package-manager-cache input zizmor keys on only exists in v5+.
       - name: Setup Node.js
@@ -1250,7 +1524,6 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
           scope: '@penguintechinc'
-          cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -1301,7 +1574,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.12'
           cache: false
 
       - name: Build, vet and test go split packages
@@ -1311,3 +1584,479 @@ jobs:
             (cd "packages/$pkg" && go build ./... && go vet ./... && go test -race ./...)
             echo "::endgroup::"
           done
+
+  # ============================================
+  # Rust AAA (penguin-aaa) - crates.io
+  # ============================================
+  publish-rust-aaa:
+    name: Publish Rust AAA
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-aaa` with required reviewers and a
+    # deployment tag rule (rust-aaa-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: penguin-aaa.
+    environment: crates-aaa
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-aaa' ||
+      startsWith(github.ref, 'refs/tags/rust-aaa-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-aaa
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        uses: ./.github/actions/verify-cargo-tag
+        with:
+          tag-prefix: rust-aaa-v
+          packages: penguin-aaa
+          working-directory: packages/rust-aaa
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish penguin-aaa
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-aaa --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: penguin-aaa" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # Rust Dataplane Authorise (rust-dataplane-authorise) - crates.io
+  # ============================================
+  publish-rust-authorise:
+    name: Publish Rust Dataplane Authorise
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-authorise` with required reviewers and a
+    # deployment tag rule (rust-dataplane-authorise-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: rust-dataplane-authorise.
+    environment: crates-authorise
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-dataplane-authorise' ||
+      startsWith(github.ref, 'refs/tags/rust-dataplane-authorise-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-dataplane-authorise
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        uses: ./.github/actions/verify-cargo-tag
+        with:
+          tag-prefix: rust-dataplane-authorise-v
+          packages: rust-dataplane-authorise
+          working-directory: packages/rust-dataplane-authorise
+
+      - name: Verify AGPL-3.0 custom-preamble license
+        uses: ./.github/actions/verify-agpl3-license
+        with:
+          package-dir: packages/rust-dataplane-authorise
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish rust-dataplane-authorise
+        run: |
+          set -euo pipefail
+          cargo publish -p rust-dataplane-authorise --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: rust-dataplane-authorise" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # Rust Connectors - crates.io
+  # ============================================
+  publish-rust-connectors:
+    name: Publish Rust Connectors
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-connectors` with required reviewers and a
+    # deployment tag rule (rust-connectors-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: penguin-connector-twitch, penguin-connector-discord, penguin-connector-slack, penguin-connector-youtube, penguin-connector-kick.
+    environment: crates-connectors
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-connectors' ||
+      startsWith(github.ref, 'refs/tags/rust-connectors-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-connectors
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        uses: ./.github/actions/verify-cargo-tag
+        with:
+          tag-prefix: rust-connectors-v
+          packages: penguin-connector-twitch penguin-connector-discord penguin-connector-slack penguin-connector-youtube penguin-connector-kick
+          working-directory: packages/rust-connectors
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish penguin-connector-twitch
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-connector-twitch --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+      - name: Publish penguin-connector-discord
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-connector-discord --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+      - name: Publish penguin-connector-slack
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-connector-slack --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+      - name: Publish penguin-connector-youtube
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-connector-youtube --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+      - name: Publish penguin-connector-kick
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-connector-kick --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: penguin-connector-twitch, penguin-connector-discord, penguin-connector-slack, penguin-connector-youtube, penguin-connector-kick" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # Rust DAL (penguin-dal) - crates.io
+  # ============================================
+  publish-rust-dal:
+    name: Publish Rust DAL
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-dal` with required reviewers and a
+    # deployment tag rule (rust-dal-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: penguin-dal.
+    environment: crates-dal
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-dal' ||
+      startsWith(github.ref, 'refs/tags/rust-dal-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-dal
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        uses: ./.github/actions/verify-cargo-tag
+        with:
+          tag-prefix: rust-dal-v
+          packages: penguin-dal
+          working-directory: packages/rust-dal
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish penguin-dal
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-dal --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: penguin-dal" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # Rust Licensing (penguin-licensing) - crates.io
+  # ============================================
+  publish-rust-licensing:
+    name: Publish Rust Licensing
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-licensing` with required reviewers and a
+    # deployment tag rule (rust-licensing-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: penguin-licensing.
+    environment: crates-licensing
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-licensing' ||
+      startsWith(github.ref, 'refs/tags/rust-licensing-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-licensing
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        uses: ./.github/actions/verify-cargo-tag
+        with:
+          tag-prefix: rust-licensing-v
+          packages: penguin-licensing
+          working-directory: packages/rust-licensing
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish penguin-licensing
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-licensing --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: penguin-licensing" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # Rust Logging (penguin-logging) - crates.io
+  # ============================================
+  publish-rust-logging:
+    name: Publish Rust Logging
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-logging` with required reviewers and a
+    # deployment tag rule (rust-logging-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: penguin-logging.
+    environment: crates-logging
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-logging' ||
+      startsWith(github.ref, 'refs/tags/rust-logging-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-logging
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        uses: ./.github/actions/verify-cargo-tag
+        with:
+          tag-prefix: rust-logging-v
+          packages: penguin-logging
+          working-directory: packages/rust-logging
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish penguin-logging
+        run: |
+          set -euo pipefail
+          cargo publish -p penguin-logging --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: penguin-logging" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # Rust Dataplane Tools SDK (rust-dataplane-tools-sdk) - crates.io
+  # ============================================
+  publish-rust-tools-sdk:
+    name: Publish Rust Dataplane Tools SDK
+    runs-on: ubuntu-latest
+    # Required setup: GitHub Environment `crates-tools-sdk` with required reviewers and a
+    # deployment tag rule (rust-dataplane-tools-sdk-v*); the SAME environment name must be set in the
+    # crates.io trusted-publisher config for: rust-dataplane-tools-sdk-macros, rust-dataplane-tools-sdk.
+    environment: crates-tools-sdk
+    permissions:
+      contents: read
+      id-token: write
+    # Tag-driven only; v* and package=='all' deliberately excluded (single-library release lines).
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.package == 'rust-dataplane-tools-sdk' ||
+      startsWith(github.ref, 'refs/tags/rust-dataplane-tools-sdk-v')
+
+    defaults:
+      run:
+        working-directory: packages/rust-dataplane-tools-sdk
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main or a release branch
+        uses: ./.github/actions/verify-release-ancestry
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.97.1
+
+      - name: Verify tag version matches Cargo.toml
+        uses: ./.github/actions/verify-cargo-tag
+        with:
+          tag-prefix: rust-dataplane-tools-sdk-v
+          packages: rust-dataplane-tools-sdk-macros rust-dataplane-tools-sdk
+          working-directory: packages/rust-dataplane-tools-sdk
+
+      - name: Authenticate with crates.io
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish rust-dataplane-tools-sdk-macros
+        run: |
+          set -euo pipefail
+          cargo publish -p rust-dataplane-tools-sdk-macros --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+      - name: Publish rust-dataplane-tools-sdk
+        run: |
+          set -euo pipefail
+          cargo publish -p rust-dataplane-tools-sdk --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+
+      - name: Create release summary
+        run: |
+          echo "## Published Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Packages**: rust-dataplane-tools-sdk-macros, rust-dataplane-tools-sdk" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry**: crates.io (trusted publishing)" >> $GITHUB_STEP_SUMMARY
