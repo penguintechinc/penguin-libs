@@ -300,7 +300,10 @@ mod tests {
             Value::String("ping user@example.com please".to_string()),
         );
         let sanitized = sanitize_object(&data);
-        assert_eq!(sanitized["message"], json!("ping [email]@example.com please"));
+        assert_eq!(
+            sanitized["message"],
+            json!("ping [email]@example.com please")
+        );
     }
 
     #[test]
