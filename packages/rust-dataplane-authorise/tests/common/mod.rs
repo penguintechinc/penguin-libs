@@ -5,12 +5,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rust_dataplane_rust_dataplane_authorise::authorise;
-use rust_dataplane_rust_dataplane_authorise::deny::{Deny, Rule, Scope};
-use rust_dataplane_rust_dataplane_authorise::evidence::*;
-use rust_dataplane_rust_dataplane_authorise::ids::*;
-use rust_dataplane_rust_dataplane_authorise::state::*;
-use rust_dataplane_rust_dataplane_authorise::verified::{KeyClass, Proof, Verified};
+use rust_dataplane_authorise::authorise;
+use rust_dataplane_authorise::deny::{Deny, Rule, Scope};
+use rust_dataplane_authorise::evidence::*;
+use rust_dataplane_authorise::ids::*;
+use rust_dataplane_authorise::state::*;
+use rust_dataplane_authorise::verified::{KeyClass, Proof, Verified};
 
 pub const NOW: Secs = 100_000;
 

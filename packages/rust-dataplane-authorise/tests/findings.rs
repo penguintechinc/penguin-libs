@@ -3,13 +3,13 @@
 //! 12 decision it guards.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 mod common;
-use rust_dataplane_rust_dataplane_authorise::approval::*;
-use rust_dataplane_rust_dataplane_authorise::deny::Rule::{self, *};
-use rust_dataplane_rust_dataplane_authorise::evidence::{Purpose, Role};
-use rust_dataplane_rust_dataplane_authorise::ids::ScopeName;
-use common::Expect::{Deny as No, Ok as Yes};
 use common::*;
+use common::Expect::{Deny as No, Ok as Yes};
 use rstest::rstest;
+use rust_dataplane_authorise::approval::*;
+use rust_dataplane_authorise::deny::Rule::{self, *};
+use rust_dataplane_authorise::evidence::{Purpose, Role};
+use rust_dataplane_authorise::ids::ScopeName;
 
 /// Pins a closure to the tweak signature so rstest case expressions infer.
 fn tw(f: fn(&mut Fx)) -> fn(&mut Fx) {

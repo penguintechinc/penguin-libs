@@ -2,13 +2,13 @@
 //! exercised through whichever row cites it. Deny cases assert rule and reason.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 mod common;
-use rust_dataplane_rust_dataplane_authorise::deny::Rule::*;
-use rust_dataplane_rust_dataplane_authorise::evidence::{CallerRef, Purpose};
-use rust_dataplane_rust_dataplane_authorise::ids::ScopeName;
-use rust_dataplane_rust_dataplane_authorise::state::*;
-use common::Expect::{Deny as No, Ok as Yes};
 use common::*;
+use common::Expect::{Deny as No, Ok as Yes};
 use rstest::rstest;
+use rust_dataplane_authorise::deny::Rule::*;
+use rust_dataplane_authorise::evidence::{CallerRef, Purpose};
+use rust_dataplane_authorise::ids::ScopeName;
+use rust_dataplane_authorise::state::*;
 
 /// Pins a closure to the tweak signature so rstest case expressions infer.
 fn tw(f: fn(&mut Fx)) -> fn(&mut Fx) {

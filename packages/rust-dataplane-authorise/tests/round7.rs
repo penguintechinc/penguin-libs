@@ -2,11 +2,11 @@
 //! (AMBIGUITY-15) and per-RPC read freshness (AMBIGUITY-7). Each answer has accepts and denies.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 mod common;
-use rust_dataplane_rust_dataplane_authorise::deny::Rule::*;
-use rust_dataplane_rust_dataplane_authorise::state::{Class, Subscription, TenantSel};
-use common::Expect::{Deny as No, Ok as Yes};
 use common::*;
+use common::Expect::{Deny as No, Ok as Yes};
 use rstest::rstest;
+use rust_dataplane_authorise::deny::Rule::*;
+use rust_dataplane_authorise::state::{Class, Subscription, TenantSel};
 
 /// Pins a closure to the tweak signature so rstest case expressions infer.
 fn tw(f: fn(&mut Fx)) -> fn(&mut Fx) {
