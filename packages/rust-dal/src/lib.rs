@@ -30,7 +30,7 @@ pub use stream::{StreamConsumer, StreamMessage, StreamProducer};
 
 #[cfg(feature = "sql")]
 pub use db::{
-    connect_pg_pool, connect_pool, connect_sqlite_pool, DatabasePool, DbConfig, DbSslMode, DbType,
+    begin_tenant_tx, connect_pg_pool, connect_pool, connect_sqlite_pool, DatabasePool, DbConfig, DbSslMode, DbType,
 };
 
 #[cfg(feature = "storage")]
