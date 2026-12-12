@@ -29,6 +29,7 @@
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::envelope::{
     ENVELOPE_SCHEMA_VERSION, LEGACY_ENVELOPE_SCHEMA_VERSION, StageEnvelope,
@@ -37,6 +38,10 @@ use crate::envelope::{
 use crate::scope::TENANT_WIDE_SEGMENT;
 
 type HmacSha256 = Hmac<Sha256>;
+
+/// Minimum accepted HMAC-SHA256 key length in bytes (256 bits) for
+/// `ENVELOPE_BINDING_KEYS`.
+pub const MIN_BINDING_KEY_LEN: usize = 32;
 
 /// Errors from keyring construction, MAC computation, or MAC verification —
 /// every fallible operation this module exposes returns one of these.
@@ -50,11 +55,29 @@ pub enum BindingError {
     #[error("binding.kid {0:?} is not a known key version")]
     UnknownKid(String),
     /// An `ENVELOPE_BINDING_KEYS` entry was not of the form `kid:hexkey`.
-    #[error("ENVELOPE_BINDING_KEYS entry {0:?} is not of the form kid:hexkey")]
-    MalformedKeyEntry(String),
+    /// Never embeds the raw entry text because it may contain secret key
+    /// material.
+    #[error("ENVELOPE_BINDING_KEYS entry is malformed (expected kid:hexkey)")]
+    MalformedKeyEntry,
     /// An `ENVELOPE_BINDING_KEYS` entry's key material was not valid hex.
     #[error("ENVELOPE_BINDING_KEYS entry for kid {0:?} is not valid hex: {1}")]
     InvalidKeyHex(String, String),
+    /// An `ENVELOPE_BINDING_KEYS` entry's decoded key material was shorter
+    /// than [`MIN_BINDING_KEY_LEN`] bytes.
+    #[error(
+        "ENVELOPE_BINDING_KEYS entry for kid {kid:?} is too short ({len} bytes; minimum is {min} bytes)"
+    )]
+    KeyTooShort {
+        /// The key identifier whose key material was too short.
+        kid: String,
+        /// Actual decoded key length in bytes.
+        len: usize,
+        /// Minimum required key length in bytes.
+        min: usize,
+    },
+    /// Two entries in `ENVELOPE_BINDING_KEYS` shared the same `kid`.
+    #[error("ENVELOPE_BINDING_KEYS contains duplicate kid {0:?}")]
+    DuplicateKid(String),
     /// [`KeyRing::parse`] produced zero entries — a misconfigured or
     /// missing keyring must be a hard startup error, never a silent
     /// "every MAC fails" (which would DLQ 100% of traffic) or "every MAC
@@ -68,10 +91,33 @@ pub enum BindingError {
 /// Verification accepts a MAC produced under any `kid` the ring holds; this
 /// type only looks keys up, it never decides which `kid` is "current" —
 /// that policy lives with the caller (`svc-ingest`'s minting config).
-#[derive(Clone, Debug)]
+///
+/// `Debug` is hand-written and redacted (prints only key count and `kid`s,
+/// never raw key bytes), and key material is zeroized on drop.
+#[derive(Clone)]
 pub struct KeyRing {
     keys: Vec<(String, Vec<u8>)>,
 }
+
+impl std::fmt::Debug for KeyRing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let kids: Vec<&str> = self.keys.iter().map(|(k, _)| k.as_str()).collect();
+        f.debug_struct("KeyRing")
+            .field("key_count", &self.keys.len())
+            .field("kids", &kids)
+            .finish()
+    }
+}
+
+impl Drop for KeyRing {
+    fn drop(&mut self) {
+        for (_, key) in &mut self.keys {
+            key.zeroize();
+        }
+    }
+}
+
+impl ZeroizeOnDrop for KeyRing {}
 
 impl KeyRing {
     /// Builds a ring directly from `(kid, key_bytes)` pairs — the
@@ -85,9 +131,10 @@ impl KeyRing {
 
     /// Parses the `ENVELOPE_BINDING_KEYS` env-var shape:
     /// `kid1:hexkey1,kid2:hexkey2`. Refuses to build an empty ring (spec
-    /// §5.11, §12.3) — see [`BindingError::EmptyKeyring`].
+    /// §5.11, §12.3), rejects keys shorter than [`MIN_BINDING_KEY_LEN`]
+    /// bytes, and rejects duplicate `kid`s.
     pub fn parse(raw: &str) -> Result<Self, BindingError> {
-        let mut keys = Vec::new();
+        let mut keys: Vec<(String, Vec<u8>)> = Vec::new();
         for entry in raw.split(',') {
             let entry = entry.trim();
             if entry.is_empty() {
@@ -95,12 +142,22 @@ impl KeyRing {
             }
             let (kid, hexkey) = entry
                 .split_once(':')
-                .ok_or_else(|| BindingError::MalformedKeyEntry(entry.to_string()))?;
+                .ok_or(BindingError::MalformedKeyEntry)?;
             if kid.is_empty() || hexkey.is_empty() {
-                return Err(BindingError::MalformedKeyEntry(entry.to_string()));
+                return Err(BindingError::MalformedKeyEntry);
+            }
+            if keys.iter().any(|(k, _)| k == kid) {
+                return Err(BindingError::DuplicateKid(kid.to_string()));
             }
             let key_bytes = hex::decode(hexkey)
                 .map_err(|e| BindingError::InvalidKeyHex(kid.to_string(), e.to_string()))?;
+            if key_bytes.len() < MIN_BINDING_KEY_LEN {
+                return Err(BindingError::KeyTooShort {
+                    kid: kid.to_string(),
+                    len: key_bytes.len(),
+                    min: MIN_BINDING_KEY_LEN,
+                });
+            }
             keys.push((kid.to_string(), key_bytes));
         }
         if keys.is_empty() {
@@ -417,9 +474,58 @@ mod tests {
 
     #[test]
     fn keyring_parse_reads_kid_hexkey_pairs() {
-        let ring = KeyRing::parse("k1:0102030405060708090a0b0c0d0e0f10,k2:ff").unwrap();
-        assert!(ring.key_for("k1").is_some());
-        assert_eq!(ring.key_for("k2"), Some(&[0xffu8][..]));
+        let k1_hex = "01".repeat(32);
+        let k2_hex = "ff".repeat(32);
+        let raw = format!("k1:{k1_hex},k2:{k2_hex}");
+        let ring = KeyRing::parse(&raw).unwrap();
+        assert_eq!(ring.key_for("k1"), Some(&[0x01u8; 32][..]));
+        assert_eq!(ring.key_for("k2"), Some(&[0xffu8; 32][..]));
+    }
+
+    #[test]
+    fn keyring_parse_rejects_short_keys() {
+        let err = KeyRing::parse("k2:ff").unwrap_err();
+        assert_eq!(
+            err,
+            BindingError::KeyTooShort {
+                kid: "k2".to_string(),
+                len: 1,
+                min: MIN_BINDING_KEY_LEN,
+            }
+        );
+        let thirty_one = "aa".repeat(31);
+        let err = KeyRing::parse(&format!("k1:{thirty_one}")).unwrap_err();
+        assert!(matches!(
+            err,
+            BindingError::KeyTooShort {
+                len: 31,
+                min: 32,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn keyring_parse_rejects_duplicate_kids() {
+        let k1_hex = "11".repeat(32);
+        let k2_hex = "22".repeat(32);
+        let err = KeyRing::parse(&format!("k1:{k1_hex},k1:{k2_hex}")).unwrap_err();
+        assert_eq!(err, BindingError::DuplicateKid("k1".to_string()));
+    }
+
+    #[test]
+    fn keyring_debug_is_redacted_and_never_leaks_key_bytes() {
+        let ring = KeyRing::new(vec![
+            ("k1".to_string(), vec![0xab; 32]),
+            ("k2".to_string(), vec![0xcd; 32]),
+        ]);
+        let dbg = format!("{ring:?}");
+        assert!(dbg.contains("key_count: 2"), "{dbg}");
+        assert!(dbg.contains("k1"), "{dbg}");
+        assert!(dbg.contains("k2"), "{dbg}");
+        assert!(!dbg.contains("171"), "raw decimal byte leaked: {dbg}");
+        assert!(!dbg.contains("205"), "raw decimal byte leaked: {dbg}");
+        assert!(!dbg.contains("ab"), "raw hex byte leaked: {dbg}");
     }
 
     #[test]
@@ -428,11 +534,22 @@ mod tests {
     }
 
     #[test]
-    fn keyring_parse_rejects_malformed_entry() {
-        assert!(matches!(
-            KeyRing::parse("k1-nocolon"),
-            Err(BindingError::MalformedKeyEntry(_))
-        ));
+    fn keyring_parse_rejects_malformed_entry_without_leaking_secret() {
+        let secret = "super-secret-entry-no-colon-deadbeef";
+        let err = KeyRing::parse(secret).unwrap_err();
+        assert_eq!(err, BindingError::MalformedKeyEntry);
+        assert!(
+            !err.to_string().contains(secret),
+            "MalformedKeyEntry must never embed raw entry: {err}"
+        );
+        assert_eq!(
+            KeyRing::parse("k1:").unwrap_err(),
+            BindingError::MalformedKeyEntry
+        );
+        assert_eq!(
+            KeyRing::parse(":deadbeef").unwrap_err(),
+            BindingError::MalformedKeyEntry
+        );
     }
 
     #[test]
@@ -547,11 +664,20 @@ mod tests {
     fn boundary_check_error_messages_name_the_offending_value() {
         let err = BindingError::UnknownKid("k99".to_string());
         assert!(err.to_string().contains("k99"));
-        let err = BindingError::MalformedKeyEntry("bogus".to_string());
-        assert!(err.to_string().contains("bogus"));
+        let err = BindingError::MalformedKeyEntry;
+        assert!(err.to_string().contains("malformed"));
         let err = BindingError::InvalidKeyHex("k1".to_string(), "odd length".to_string());
         assert!(err.to_string().contains("k1"));
         assert!(err.to_string().contains("odd length"));
+        let err = BindingError::KeyTooShort {
+            kid: "k1".to_string(),
+            len: 16,
+            min: 32,
+        };
+        assert!(err.to_string().contains("k1"));
+        assert!(err.to_string().contains("16"));
+        let err = BindingError::DuplicateKid("k1".to_string());
+        assert!(err.to_string().contains("k1"));
     }
 
     // ---- schema v3 (numeric scope) -------------------------------------

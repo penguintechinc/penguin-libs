@@ -3,17 +3,54 @@
 //! Non-blocking traffic only — a blocking `XREADGROUP` read never runs
 //! through this type (spec Sec5.7 rule 2); see [`crate::GroupReader`].
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use redis::AsyncCommands;
 use redis::streams::StreamMaxlen;
 
-use crate::config::{ProbeClass, SpineConfig, ensure_crypto_provider_installed, probe_valkey};
+use crate::config::{
+    ProbeClass, SpineConfig, build_redis_client, probe_valkey, redact_url_credentials,
+};
 use crate::dlq::{DlqError, DlqErrorDetail, DlqErrorKind, DlqRecord};
 use crate::envelope::StageEnvelope;
 use crate::error::SpineError;
 use crate::metrics::SpineMetrics;
 use crate::scope::{Stage, dlq_key, parse_scope_from_key};
+
+/// Maximum byte length stored in `DlqRecord.raw` for an unparseable stream
+/// entry (16 KiB), bounding DLQ memory amplification from oversized payloads.
+pub(crate) const MAX_DLQ_RAW_BYTES: usize = 16 * 1024;
+
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_string();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_string()
+}
+
+/// Extracts and strictly deserializes the `"env"` field from a Valkey stream
+/// entry's field map. Shared by [`SpineClient::claim_stale`] and
+/// [`crate::GroupReader::read`]. Returns `Err(raw_env_or_empty)` when the
+/// field is missing, non-UTF-8, or fails strict deserialization.
+pub(crate) fn decode_stream_entry(
+    map: &HashMap<String, redis::Value>,
+) -> Result<StageEnvelope, String> {
+    let env_field: Option<String> = map
+        .get("env")
+        .and_then(|v| redis::from_redis_value_ref::<String>(v).ok());
+    match env_field
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<StageEnvelope>(s).ok())
+    {
+        Some(env) => Ok(env),
+        None => Err(env_field.unwrap_or_default()),
+    }
+}
 
 /// One stream a bundle is permitted to read, resolved by hub-api from its
 /// `consumes` request (spec Sec5.2).
@@ -78,43 +115,6 @@ fn parse_platform_and_source_id(stream: &str) -> Option<(String, String)> {
     Some((platform, source_id))
 }
 
-fn build_connection_info(cfg: &SpineConfig) -> Result<redis::ConnectionInfo, SpineError> {
-    let base: redis::ConnectionInfo =
-        redis::IntoConnectionInfo::into_connection_info(cfg.valkey_url.as_str()).map_err(|e| {
-            SpineError::Config(format!("invalid VALKEY_URL {:?}: {e}", cfg.valkey_url))
-        })?;
-    let mut redis_settings = base.redis_settings().clone();
-    if let Some(username) = &cfg.valkey_username {
-        redis_settings = redis_settings.set_username(username);
-    }
-    if let Some(password) = &cfg.valkey_password {
-        redis_settings = redis_settings.set_password(password);
-    }
-    Ok(base.set_redis_settings(redis_settings))
-}
-
-/// Builds a `redis::Client` for `cfg`'s transport, installing the
-/// process-level rustls `CryptoProvider` first when TLS is enabled. Shared
-/// by [`SpineClient::connect`] and `GroupReader::connect`, neither of
-/// which may assume the other has already run.
-pub(crate) fn build_redis_client(cfg: &SpineConfig) -> Result<redis::Client, SpineError> {
-    let info = build_connection_info(cfg)?;
-    if cfg.security_transport_tls {
-        ensure_crypto_provider_installed();
-        let root_cert = std::fs::read(&cfg.valkey_ca_file).ok();
-        let client = redis::Client::build_with_tls(
-            info,
-            redis::TlsCertificates {
-                client_tls: None,
-                root_cert,
-            },
-        )?;
-        Ok(client)
-    } else {
-        Ok(redis::Client::open(info)?)
-    }
-}
-
 /// The spine's admin/write client. Backed by one
 /// `redis::aio::MultiplexedConnection`, which already serves concurrent
 /// callers safely over a single socket — no separate pool crate needed
@@ -128,14 +128,12 @@ pub struct SpineClient {
     metrics: Arc<dyn SpineMetrics>,
 }
 
-/// Manual, redacted `Debug`: `SpineConfig`'s own derive prints
-/// `valkey_password`, so a naive `#[derive(Debug)]` here would let a
-/// stray `{:?}` log a credential. Only the (non-secret) endpoint URL is
-/// shown.
+/// Manual, redacted `Debug`: shows only the credential-redacted endpoint URL
+/// so a stray `{:?}` never leaks `valkey_password` or embedded URL userinfo.
 impl std::fmt::Debug for SpineClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SpineClient")
-            .field("valkey_url", &self.cfg.valkey_url)
+            .field("valkey_url", &redact_url_credentials(&self.cfg.valkey_url))
             .finish_non_exhaustive()
     }
 }
@@ -240,18 +238,19 @@ impl SpineClient {
 
     /// Dead-letters one previously-delivered entry (spec Sec5.5/Sec6.3):
     /// `XADD waddles:dlq:{stage} MAXLEN ~ {dlq_maxlen} * rec {json}`, then
-    /// `XACK`s the source entry so it stops being redelivered. The DLQ
-    /// stage segment comes from `d.env.stage` (already validated to
-    /// `process`/`action`), never from a caller-chosen `Stage`. The `XACK`
-    /// (and the record's `group` field) use `d.group` — the consumer
+    /// `XACK`s the source entry so it stops being redelivered. `stage` is
+    /// passed explicitly by the consuming stage (`Stage::Process` /
+    /// `Stage::Action`) so envelopes minted with `env.stage == "ingest"`
+    /// dead-letter and `XACK` cleanly instead of becoming poison pills. The
+    /// `XACK` (and the record's `group` field) use `d.group` — the consumer
     /// group [`crate::GroupReader::read`]/`claim_stale` actually delivered
-    /// this entry under — never `d.env.app_id`: those coincide for
-    /// svc_action's per-bundle action streams but not svc_process's
-    /// shared ingest-source streams, where acking under `env.app_id`
-    /// would target a group that never read the entry and leave it stuck
-    /// in the real group's PEL forever.
-    pub async fn dead_letter(&self, d: &Delivered, err: &DlqError) -> Result<(), SpineError> {
-        let stage = Stage::parse(&d.env.stage)?;
+    /// this entry under — never `d.env.app_id`.
+    pub async fn dead_letter(
+        &self,
+        stage: Stage,
+        d: &Delivered,
+        err: &DlqError,
+    ) -> Result<(), SpineError> {
         let raw = serde_json::to_string(&d.env)?;
         let record = DlqRecord {
             schema_version: 1,
@@ -340,7 +339,7 @@ impl SpineClient {
                 detail: None,
             },
             trace: None,
-            raw: raw_field.to_string(),
+            raw: truncate_utf8_bytes(raw_field, MAX_DLQ_RAW_BYTES),
         };
         self.dead_letter_raw(stage, &record, stream, app_id, entry_id)
             .await
@@ -380,34 +379,37 @@ impl SpineClient {
 
         // redis 1.7.0's `StreamAutoClaimReply` parser always leaves
         // `StreamId::delivered_count` as `None` for XAUTOCLAIM's "full"
-        // response shape (its `FromRedisValue` impl hard-codes it) --
-        // XPENDING's extended form is the only reliable source for a
-        // claimed entry's true delivery count, so fetch it in a
-        // follow-up call bounded to the ids we just claimed.
-        let first_id = reply.claimed[0].id.clone();
-        let last_id = reply.claimed[reply.claimed.len() - 1].id.clone();
-        let pending: redis::streams::StreamPendingCountReply = conn
-            .xpending_count(stream, app_id, first_id, last_id, 10_000usize)
-            .await?;
-        let delivery_counts: std::collections::HashMap<String, u64> = pending
-            .ids
-            .into_iter()
-            .map(|p| (p.id, p.times_delivered as u64))
-            .collect();
+        // response shape -- query XPENDING with an exact `[id, id]` range
+        // (count 1) for each claimed entry in a single pipeline round-trip
+        // so PEL sizes > 10k can never truncate or silently reset delivery
+        // counts to 1.
+        let mut pipe = redis::pipe();
+        for entry in &reply.claimed {
+            pipe.cmd("XPENDING")
+                .arg(stream)
+                .arg(app_id)
+                .arg(&entry.id)
+                .arg(&entry.id)
+                .arg(1usize);
+        }
+        let pending_replies: Vec<redis::streams::StreamPendingCountReply> =
+            pipe.query_async(&mut conn).await?;
 
         let mut delivered = Vec::new();
-        for entry in reply.claimed {
-            let deliveries = delivery_counts.get(&entry.id).copied().unwrap_or(1);
-            let env_field: Option<String> = entry
-                .map
-                .get("env")
-                .and_then(|v| redis::from_redis_value_ref::<String>(v).ok());
-            let parsed: Option<StageEnvelope> = env_field
-                .as_deref()
-                .and_then(|s| serde_json::from_str(s).ok());
+        for (entry, pending) in reply.claimed.into_iter().zip(pending_replies.into_iter()) {
+            let Some(pending_entry) = pending.ids.first() else {
+                tracing::warn!(
+                    stream = %stream,
+                    group = %app_id,
+                    entry_id = %entry.id,
+                    "claimed entry missing from XPENDING (concurrently acked/removed); skipping"
+                );
+                continue;
+            };
+            let deliveries = pending_entry.times_delivered as u64;
 
-            match parsed {
-                Some(env) if deliveries < self.cfg.max_deliveries as u64 => {
+            match decode_stream_entry(&entry.map) {
+                Ok(env) if deliveries < self.cfg.max_deliveries as u64 => {
                     self.metrics.stream_claimed(app_id);
                     delivered.push(Delivered {
                         stream: stream.to_string(),
@@ -417,7 +419,7 @@ impl SpineClient {
                         group: app_id.to_string(),
                     });
                 }
-                Some(env) => {
+                Ok(env) => {
                     let err = DlqError {
                         kind: DlqErrorKind::MaxDeliveries,
                         code: "MAX_DELIVERIES".to_string(),
@@ -428,25 +430,44 @@ impl SpineClient {
                         artifact_digest: None,
                         consumer_id: self.cfg.consumer_id.clone(),
                     };
+                    let entry_id = entry.id;
                     let d = Delivered {
                         stream: stream.to_string(),
-                        entry_id: entry.id,
+                        entry_id: entry_id.clone(),
                         env,
                         deliveries,
                         group: app_id.to_string(),
                     };
-                    self.dead_letter(&d, &err).await?;
+                    if let Err(e) = self.dead_letter(stage, &d, &err).await {
+                        tracing::error!(
+                            stream = %stream,
+                            group = %app_id,
+                            entry_id = %entry_id,
+                            error = %e,
+                            "failed to dead-letter max-deliveries entry; continuing with remaining batch"
+                        );
+                    }
                 }
-                None => {
-                    self.dead_letter_unparseable(
-                        stage,
-                        stream,
-                        app_id,
-                        &entry.id,
-                        deliveries,
-                        env_field.as_deref().unwrap_or(""),
-                    )
-                    .await?;
+                Err(raw_field) => {
+                    if let Err(e) = self
+                        .dead_letter_unparseable(
+                            stage,
+                            stream,
+                            app_id,
+                            &entry.id,
+                            deliveries,
+                            &raw_field,
+                        )
+                        .await
+                    {
+                        tracing::error!(
+                            stream = %stream,
+                            group = %app_id,
+                            entry_id = %entry.id,
+                            error = %e,
+                            "failed to dead-letter unparseable entry; continuing with remaining batch"
+                        );
+                    }
                 }
             }
         }
@@ -481,14 +502,27 @@ fn now_rfc3339_millis() -> String {
     const FMT: &[time::format_description::FormatItem<'static>] = time::macros::format_description!(
         "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
     );
-    time::OffsetDateTime::now_utc()
-        .format(&FMT)
-        .expect("fixed UTC format description cannot fail")
+    let now = time::OffsetDateTime::now_utc();
+    now.format(FMT).unwrap_or_else(|_| {
+        format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+            now.year(),
+            u8::from(now.month()),
+            now.day(),
+            now.hour(),
+            now.minute(),
+            now.second(),
+            now.millisecond(),
+        )
+    })
 }
 
 #[cfg(test)]
 mod timestamp_tests {
-    use super::now_rfc3339_millis;
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use std::collections::HashMap;
+
+    use super::{MAX_DLQ_RAW_BYTES, decode_stream_entry, now_rfc3339_millis, truncate_utf8_bytes};
 
     /// The DLQ timestamp must be RFC 3339 UTC with exactly 3 fractional digits.
     #[test]
@@ -499,5 +533,31 @@ mod timestamp_tests {
         assert_eq!(frac.len(), 4, "{s}"); // 3 digits + 'Z'
         time::OffsetDateTime::parse(&s, &time::format_description::well_known::Rfc3339)
             .expect("round-trips as RFC 3339");
+    }
+
+    #[test]
+    fn truncate_utf8_bytes_caps_payload_on_char_boundary() {
+        assert_eq!(truncate_utf8_bytes("short", MAX_DLQ_RAW_BYTES), "short");
+        let big = "a".repeat(MAX_DLQ_RAW_BYTES + 100);
+        let truncated = truncate_utf8_bytes(&big, MAX_DLQ_RAW_BYTES);
+        assert_eq!(truncated.len(), MAX_DLQ_RAW_BYTES);
+
+        // Multi-byte UTF-8 character ('é' is 2 bytes) straddling the cap.
+        let s = "aé";
+        assert_eq!(truncate_utf8_bytes(s, 2), "a");
+        assert_eq!(truncate_utf8_bytes(s, 3), "aé");
+    }
+
+    #[test]
+    fn decode_stream_entry_handles_missing_and_invalid_env() {
+        let empty: HashMap<String, redis::Value> = HashMap::new();
+        assert_eq!(decode_stream_entry(&empty).unwrap_err(), "");
+
+        let mut bad = HashMap::new();
+        bad.insert(
+            "env".to_string(),
+            redis::Value::BulkString(b"{not-json".to_vec()),
+        );
+        assert_eq!(decode_stream_entry(&bad).unwrap_err(), "{not-json");
     }
 }

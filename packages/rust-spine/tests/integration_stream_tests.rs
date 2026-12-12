@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Integration tests against the pinned Valkey container (spec Sec14.2).
 //! Run via `make test-integration-spine`.
 
@@ -492,7 +492,7 @@ async fn dlq_stays_within_the_configured_maxlen() {
             artifact_digest: None,
             consumer_id: "test-consumer".to_string(),
         };
-        client.dead_letter(&d, &err).await.unwrap();
+        client.dead_letter(Stage::Process, &d, &err).await.unwrap();
     }
 
     let mut conn = raw_admin_connection().await;
@@ -548,7 +548,7 @@ async fn dead_letter_acks_under_the_readers_group_not_the_envelope_app_id() {
         artifact_digest: None,
         consumer_id: "test-consumer".to_string(),
     };
-    client.dead_letter(&d, &err).await.unwrap();
+    client.dead_letter(Stage::Process, &d, &err).await.unwrap();
 
     let stats = client.group_stats(&stream).await.unwrap();
     let g = stats.iter().find(|g| g.app_id == group).unwrap();
@@ -556,5 +556,45 @@ async fn dead_letter_acks_under_the_readers_group_not_the_envelope_app_id() {
         g.pending, 0,
         "dead_letter must XACK under the reader's actual consumer group (d.group), \
          never env.app_id -- otherwise the entry stays stuck in the real group's PEL"
+    );
+}
+
+#[tokio::test]
+async fn ingest_stage_envelope_dead_letters_and_acks_cleanly_on_max_deliveries() {
+    // Regression: svc-ingest writes envelopes with stage == "ingest". When
+    // svc-process dead-letters or hits max_deliveries on such an envelope,
+    // routing to Stage::Process must DLQ + XACK cleanly rather than failing
+    // with "unsupported stage" forever (poison-pill bug).
+    let mut cfg = SpineConfig::from_env().unwrap();
+    cfg.claim_idle_ms = 0;
+    cfg.max_deliveries = 2;
+    let stream = unique_stream("ingest-poison-pill");
+    let group = "penguintechinc.waddles.commands";
+
+    let client = SpineClient::connect(cfg, Arc::new(NoopMetrics))
+        .await
+        .unwrap();
+    client.ensure_group(&stream, group).await.unwrap();
+
+    let mut env = sample_envelope();
+    env.stage = "ingest".to_string();
+    client.append(&stream, &env).await.unwrap();
+
+    let _ = read_one_via_xreadgroup(&stream, group, "dead-consumer").await;
+
+    let claimed = client
+        .claim_stale(&stream, group, Stage::Process)
+        .await
+        .unwrap();
+    assert!(
+        claimed.is_empty(),
+        "ingest envelope at max_deliveries must be dead-lettered, not returned"
+    );
+
+    let stats = client.group_stats(&stream).await.unwrap();
+    let g = stats.iter().find(|g| g.app_id == group).unwrap();
+    assert_eq!(
+        g.pending, 0,
+        "dead-lettered ingest envelope must be XACKed out of the PEL"
     );
 }

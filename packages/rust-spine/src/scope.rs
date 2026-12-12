@@ -5,9 +5,34 @@
 //! literal `_tenant` segment so splitting any key on `:` yields the same
 //! field count regardless of activation scope (spec §5.10).
 
+use crate::error::SpineError;
+
 /// The literal segment rendered for a tenant-wide (non-community-scoped)
 /// activation, per spec §5.10 — `community: None` is never omitted.
 pub const TENANT_WIDE_SEGMENT: &str = "_tenant";
+
+/// Validates one Valkey key segment (`tenant`, `community`, `platform`,
+/// `source_id`, `app_id`): must be non-empty, must not contain `:` (the
+/// Valkey key delimiter — prevents key injection), and must not contain
+/// control characters.
+fn validate_segment(field: &str, value: &str) -> Result<(), SpineError> {
+    if value.is_empty() {
+        return Err(SpineError::Config(format!(
+            "scope segment {field:?} must not be empty"
+        )));
+    }
+    if value.contains(':') {
+        return Err(SpineError::Config(format!(
+            "scope segment {field:?} must not contain ':'"
+        )));
+    }
+    if value.chars().any(char::is_control) {
+        return Err(SpineError::Config(format!(
+            "scope segment {field:?} must not contain control characters"
+        )));
+    }
+    Ok(())
+}
 
 /// A (tenant, community) pair identifying the Valkey key namespace an
 /// envelope or stream belongs to. `community: None` denotes a tenant-wide
@@ -21,41 +46,82 @@ pub struct Scope {
 }
 
 impl Scope {
-    /// Builds a scope from a tenant slug and an optional community slug.
-    pub fn new(tenant: impl Into<String>, community: Option<String>) -> Self {
-        Self {
+    /// Builds and validates a scope from a tenant slug and an optional
+    /// community slug. Rejects empty strings, `:`, control characters, and
+    /// `community == Some("_tenant")` (which would collide with
+    /// [`TENANT_WIDE_SEGMENT`]).
+    pub fn new(tenant: impl Into<String>, community: Option<String>) -> Result<Self, SpineError> {
+        let scope = Self {
             tenant: tenant.into(),
             community,
+        };
+        scope.validate()?;
+        Ok(scope)
+    }
+
+    /// Validates `self.tenant` and `self.community` against key-injection
+    /// delimiters, empty values, control characters, and reserved
+    /// [`TENANT_WIDE_SEGMENT`] collisions.
+    pub fn validate(&self) -> Result<(), SpineError> {
+        validate_segment("tenant", &self.tenant)?;
+        if self.tenant == TENANT_WIDE_SEGMENT {
+            return Err(SpineError::Config(format!(
+                "scope segment \"tenant\" must not equal reserved {TENANT_WIDE_SEGMENT:?}"
+            )));
         }
+        if let Some(community) = &self.community {
+            validate_segment("community", community)?;
+            if community == TENANT_WIDE_SEGMENT {
+                return Err(SpineError::Config(format!(
+                    "scope segment \"community\" must not equal reserved {TENANT_WIDE_SEGMENT:?}"
+                )));
+            }
+        }
+        Ok(())
     }
 
     fn community_segment(&self) -> &str {
         self.community.as_deref().unwrap_or(TENANT_WIDE_SEGMENT)
     }
 
-    fn base(&self) -> String {
-        format!("waddles:t:{}:c:{}", self.tenant, self.community_segment())
+    fn base(&self) -> Result<String, SpineError> {
+        self.validate()?;
+        Ok(format!(
+            "waddles:t:{}:c:{}",
+            self.tenant,
+            self.community_segment()
+        ))
     }
 
     /// The per-ingest-source event stream key (spec §5.1):
     /// `{scope}:src:{platform}:{source_id}:events`.
-    pub fn source_stream(&self, platform: &str, source_id: &str) -> String {
-        format!("{}:src:{}:{}:events", self.base(), platform, source_id)
+    pub fn source_stream(&self, platform: &str, source_id: &str) -> Result<String, SpineError> {
+        validate_segment("platform", platform)?;
+        validate_segment("source_id", source_id)?;
+        Ok(format!(
+            "{}:src:{}:{}:events",
+            self.base()?,
+            platform,
+            source_id
+        ))
     }
 
     /// The per-bundle action stream key (spec §5.9): `{scope}:app:{app_id}:action`.
-    pub fn action_stream(&self, app_id: &str) -> String {
-        format!("{}:app:{}:action", self.base(), app_id)
+    pub fn action_stream(&self, app_id: &str) -> Result<String, SpineError> {
+        validate_segment("app_id", app_id)?;
+        Ok(format!("{}:app:{}:action", self.base()?, app_id))
     }
 
     /// The per-bundle config cache key (spec §6.2): `{scope}:app:{app_id}:cfg`.
-    pub fn config_key(&self, app_id: &str) -> String {
-        format!("{}:app:{}:cfg", self.base(), app_id)
+    pub fn config_key(&self, app_id: &str) -> Result<String, SpineError> {
+        validate_segment("app_id", app_id)?;
+        Ok(format!("{}:app:{}:cfg", self.base()?, app_id))
     }
 
     /// The per-bundle state hash key (spec §6.2): `{scope}:app:{app_id}:state`.
-    pub fn state_key(&self, app_id: &str) -> String {
-        format!("{}:app:{}:state", self.base(), app_id)
+    pub fn state_key(&self, app_id: &str) -> Result<String, SpineError> {
+        validate_segment("app_id", app_id)?;
+        Ok(format!("{}:app:{}:state", self.base()?, app_id))
     }
 }
 
@@ -154,8 +220,8 @@ mod tests {
         #[case] source_id: &str,
         #[case] expected: &str,
     ) {
-        let scope = Scope::new(tenant, community);
-        assert_eq!(scope.source_stream(platform, source_id), expected);
+        let scope = Scope::new(tenant, community).unwrap();
+        assert_eq!(scope.source_stream(platform, source_id).unwrap(), expected);
     }
 
     #[rstest]
@@ -179,10 +245,42 @@ mod tests {
         #[case] expected_cfg: &str,
         #[case] expected_state: &str,
     ) {
-        let scope = Scope::new(tenant, community);
-        assert_eq!(scope.action_stream(app_id), expected_action);
-        assert_eq!(scope.config_key(app_id), expected_cfg);
-        assert_eq!(scope.state_key(app_id), expected_state);
+        let scope = Scope::new(tenant, community).unwrap();
+        assert_eq!(scope.action_stream(app_id).unwrap(), expected_action);
+        assert_eq!(scope.config_key(app_id).unwrap(), expected_cfg);
+        assert_eq!(scope.state_key(app_id).unwrap(), expected_state);
+    }
+
+    #[test]
+    fn scope_rejects_invalid_tenant_and_community_segments() {
+        for bad in ["", "a:b", "a\nb", "a\0b", "_tenant"] {
+            assert!(Scope::new(bad, None).is_err(), "tenant={bad:?}");
+            assert!(
+                Scope::new("acme", Some(bad.to_string())).is_err(),
+                "community={bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn scope_key_builders_reject_invalid_segments() {
+        let scope = Scope::new("acme", Some("main".to_string())).unwrap();
+        for bad in ["", "a:b", "a\rb", "a\x07b"] {
+            assert!(scope.source_stream(bad, "src1").is_err(), "platform={bad:?}");
+            assert!(
+                scope.source_stream("twitch", bad).is_err(),
+                "source_id={bad:?}"
+            );
+            assert!(scope.action_stream(bad).is_err(), "action app_id={bad:?}");
+            assert!(scope.config_key(bad).is_err(), "config app_id={bad:?}");
+            assert!(scope.state_key(bad).is_err(), "state app_id={bad:?}");
+        }
+        // Mutated struct fields are still caught at key-build time.
+        let mutated = Scope {
+            tenant: "acme:injected".to_string(),
+            community: None,
+        };
+        assert!(mutated.source_stream("twitch", "ch1").is_err());
     }
 
     #[test]

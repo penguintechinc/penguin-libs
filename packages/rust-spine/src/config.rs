@@ -2,9 +2,28 @@
 //! transport-security opt-out (spec Sec11.6.4/D20), and every `SPINE_*`
 //! tuning knob (spec Sec12.7).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use rustls::pki_types::CertificateDer;
+use rustls::pki_types::pem::PemObject;
 
 use crate::error::SpineError;
+
+/// Redacts any embedded `userinfo@` credentials in a Valkey/Redis URL
+/// before formatting into `Debug` output or error messages.
+pub(crate) fn redact_url_credentials(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_string();
+    };
+    let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..auth_end];
+    let suffix = &rest[auth_end..];
+    if let Some((_userinfo, hostport)) = authority.rsplit_once('@') {
+        format!("{scheme}://<redacted>@{hostport}{suffix}")
+    } else {
+        url.to_string()
+    }
+}
 
 fn lookup_string(lookup: &impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
     lookup(name)
@@ -158,7 +177,7 @@ pub struct SpineConfig {
 impl std::fmt::Debug for SpineConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SpineConfig")
-            .field("valkey_url", &self.valkey_url)
+            .field("valkey_url", &redact_url_credentials(&self.valkey_url))
             .field("valkey_username", &self.valkey_username)
             .field(
                 "valkey_password",
@@ -212,7 +231,12 @@ impl SpineConfig {
         let stats_interval_ms = lookup_u64(lookup, "SPINE_STATS_INTERVAL_MS", 10_000)?;
         let pel_alert = lookup_u64(lookup, "SPINE_PEL_ALERT", 5_000)?;
         let dlq_maxlen = lookup_u64(lookup, "SPINE_DLQ_MAXLEN", 10_000)?;
-        let max_deliveries = lookup_u64(lookup, "SPINE_MAX_DELIVERIES", 5)? as u32;
+        let max_deliveries_u64 = lookup_u64(lookup, "SPINE_MAX_DELIVERIES", 5)?;
+        let max_deliveries = u32::try_from(max_deliveries_u64).map_err(|_| {
+            SpineError::Config(format!(
+                "SPINE_MAX_DELIVERIES={max_deliveries_u64} exceeds u32::MAX"
+            ))
+        })?;
         let drain_socket_timeout_s = lookup_u64(lookup, "DRAIN_SOCKET_TIMEOUT_S", 65)?;
         let relay_block_timeout_s = lookup_u64(lookup, "RELAY_BLOCK_TIMEOUT_S", 30)?;
 
@@ -245,6 +269,24 @@ impl SpineConfig {
     /// caller building a `SpineConfig` by hand (tests, `--dev`) still gets
     /// the same guarantees.
     pub fn validate(&self) -> Result<(), SpineError> {
+        let info: redis::ConnectionInfo =
+            redis::IntoConnectionInfo::into_connection_info(self.valkey_url.as_str()).map_err(
+                |e| {
+                    SpineError::Config(format!(
+                        "invalid VALKEY_URL {:?}: {e}",
+                        redact_url_credentials(&self.valkey_url)
+                    ))
+                },
+            )?;
+        if matches!(
+            info.addr(),
+            redis::ConnectionAddr::TcpTls { insecure: true, .. }
+        ) {
+            return Err(SpineError::Config(
+                "VALKEY_URL must not set #insecure (TLS certificate verification cannot be disabled)"
+                    .to_string(),
+            ));
+        }
         if self.security_transport_tls
             && !(self.valkey_url.starts_with("rediss://")
                 || self.valkey_url.starts_with("valkeys://"))
@@ -252,18 +294,22 @@ impl SpineConfig {
             return Err(SpineError::Config(format!(
                 "security.transport.tls is enabled but VALKEY_URL {:?} is not rediss://; \
                  refusing to start with a plaintext transport",
-                self.valkey_url
+                redact_url_credentials(&self.valkey_url)
             )));
         }
         if self.security_transport_auth
-            && self.valkey_username.is_none()
-            && self.valkey_password.is_none()
+            && self.valkey_password.as_deref().is_none_or(str::is_empty)
         {
             return Err(SpineError::Config(
-                "security.transport.auth is enabled but neither VALKEY_USERNAME nor \
-                 VALKEY_PASSWORD/_FILE is set"
+                "security.transport.auth is enabled but VALKEY_PASSWORD/_FILE is missing or empty"
                     .to_string(),
             ));
+        }
+        if self.read_count <= 0 {
+            return Err(SpineError::Config(format!(
+                "SPINE_READ_COUNT must be > 0, got {}",
+                self.read_count
+            )));
         }
         validate_block_timeout("SPINE_BLOCK_MS", self.block_ms, self.drain_socket_timeout_s)?;
         validate_block_timeout(
@@ -343,10 +389,15 @@ pub fn classify_connect_error(err: &redis::RedisError) -> ProbeClass {
     ProbeClass::Tcp
 }
 
-fn build_connection_info(cfg: &SpineConfig) -> Result<redis::ConnectionInfo, SpineError> {
+pub(crate) fn build_connection_info(
+    cfg: &SpineConfig,
+) -> Result<redis::ConnectionInfo, SpineError> {
     let base: redis::ConnectionInfo =
         redis::IntoConnectionInfo::into_connection_info(cfg.valkey_url.as_str()).map_err(|e| {
-            SpineError::Config(format!("invalid VALKEY_URL {:?}: {e}", cfg.valkey_url))
+            SpineError::Config(format!(
+                "invalid VALKEY_URL {:?}: {e}",
+                redact_url_credentials(&cfg.valkey_url)
+            ))
         })?;
     let mut redis_settings = base.redis_settings().clone();
     if let Some(username) = &cfg.valkey_username {
@@ -358,9 +409,68 @@ fn build_connection_info(cfg: &SpineConfig) -> Result<redis::ConnectionInfo, Spi
     Ok(base.set_redis_settings(redis_settings))
 }
 
+/// Reads and PEM-validates `VALKEY_CA_FILE` when configured (non-empty path).
+/// Fails closed if the file cannot be read, contains invalid PEM, or contains
+/// zero certificates — never silently falls back to system roots.
+fn load_root_cert_pem(path: &Path) -> Result<Option<Vec<u8>>, SpineError> {
+    if path.as_os_str().is_empty() {
+        return Ok(None);
+    }
+    let bytes = std::fs::read(path).map_err(|e| {
+        SpineError::Config(format!(
+            "failed to read VALKEY_CA_FILE {}: {e}",
+            path.display()
+        ))
+    })?;
+    let mut cert_count = 0usize;
+    for cert in CertificateDer::pem_slice_iter(&bytes) {
+        cert.map_err(|e| {
+            SpineError::Config(format!(
+                "VALKEY_CA_FILE {} contains invalid PEM certificate: {e}",
+                path.display()
+            ))
+        })?;
+        cert_count += 1;
+    }
+    if cert_count == 0 {
+        return Err(SpineError::Config(format!(
+            "VALKEY_CA_FILE {} contains no PEM certificates",
+            path.display()
+        )));
+    }
+    Ok(Some(bytes))
+}
+
+/// Builds a `redis::Client` for `cfg`'s transport, installing the
+/// process-level rustls `CryptoProvider` first when TLS is enabled. Shared
+/// by `probe_valkey`, [`crate::SpineClient::connect`], and
+/// [`crate::GroupReader::connect`].
+pub(crate) fn build_redis_client(cfg: &SpineConfig) -> Result<redis::Client, SpineError> {
+    let info = build_connection_info(cfg)?;
+    if cfg.security_transport_tls {
+        ensure_crypto_provider_installed();
+        let root_cert = load_root_cert_pem(&cfg.valkey_ca_file)?;
+        let client = redis::Client::build_with_tls(
+            info,
+            redis::TlsCertificates {
+                client_tls: None,
+                root_cert,
+            },
+        )?;
+        Ok(client)
+    } else {
+        Ok(redis::Client::open(info)?)
+    }
+}
+
 fn host_port_from_url(url: &str) -> Result<(String, u16), SpineError> {
-    let info: redis::ConnectionInfo = redis::IntoConnectionInfo::into_connection_info(url)
-        .map_err(|e| SpineError::Config(format!("invalid VALKEY_URL {url:?}: {e}")))?;
+    let info: redis::ConnectionInfo =
+        redis::IntoConnectionInfo::into_connection_info(url).map_err(|e| {
+            SpineError::Config(format!(
+                "invalid VALKEY_URL {:?}: {e}",
+                redact_url_credentials(url)
+            ))
+        })?;
     match info.addr() {
         redis::ConnectionAddr::Tcp(host, port) => Ok((host.clone(), *port)),
         redis::ConnectionAddr::TcpTls { host, port, .. } => Ok((host.clone(), *port)),
@@ -413,37 +523,25 @@ async fn single_valkey_probe_attempt(host: &str, port: u16, cfg: &SpineConfig) -
         };
     }
 
-    let info = match build_connection_info(cfg) {
-        Ok(i) => i,
-        Err(e) => {
-            return ProbeResult {
-                dependency,
-                class: ProbeClass::Dns,
-                message: e.to_string(),
-            };
-        }
-    };
-
-    let client_result = if cfg.security_transport_tls {
-        let root_cert = std::fs::read(&cfg.valkey_ca_file).ok();
-        redis::Client::build_with_tls(
-            info,
-            redis::TlsCertificates {
-                client_tls: None,
-                root_cert,
-            },
-        )
-    } else {
-        redis::Client::open(info)
-    };
-
-    let client = match client_result {
+    let client = match build_redis_client(cfg) {
         Ok(c) => c,
-        Err(e) => {
+        Err(SpineError::Redis(e)) => {
             return ProbeResult {
                 dependency,
                 class: classify_connect_error(&e),
                 message: format!("valkey: failed to build client: {e}"),
+            };
+        }
+        Err(e) => {
+            let class = if cfg.security_transport_tls && e.to_string().contains("VALKEY_CA_FILE") {
+                ProbeClass::Tls
+            } else {
+                ProbeClass::Dns
+            };
+            return ProbeResult {
+                dependency,
+                class,
+                message: e.to_string(),
             };
         }
     };
@@ -749,9 +847,11 @@ mod tests {
     async fn probe_valkey_classifies_connection_refused_as_tcp() {
         // Port 1 on loopback is a reserved low port nothing listens on in
         // a test container; the connection attempt fails immediately with
-        // "connection refused" rather than timing out.
+        // "connection refused" rather than timing out. Empty VALKEY_CA_FILE
+        // opts into system roots so the probe reaches TCP connect.
         let mut env = base_env();
         env.insert("VALKEY_URL", "rediss://127.0.0.1:1");
+        env.insert("VALKEY_CA_FILE", "");
         let cfg = SpineConfig::from_lookup(&lookup_from(&env)).unwrap();
         let result = probe_valkey(
             &cfg,
@@ -761,5 +861,86 @@ mod tests {
         )
         .await;
         assert_eq!(result.class, ProbeClass::Tcp);
+    }
+
+    #[test]
+    fn rejects_insecure_tls_fragment_in_valkey_url() {
+        let mut env = base_env();
+        env.insert("VALKEY_URL", "rediss://valkey.example:6379/#insecure");
+        let err = SpineConfig::from_lookup(&lookup_from(&env)).unwrap_err();
+        assert!(err.to_string().contains("#insecure"), "{err}");
+    }
+
+    #[test]
+    fn redacts_embedded_url_credentials_in_debug_and_errors() {
+        let secret = "embedded-url-secret-998877";
+        let mut env = base_env();
+        env.insert("VALKEY_URL", "rediss://svc:embedded-url-secret-998877@valkey.example:6379");
+        let cfg = SpineConfig::from_lookup(&lookup_from(&env)).unwrap();
+        let dbg = format!("{cfg:?}");
+        assert!(!dbg.contains(secret), "Debug leaked URL secret: {dbg}");
+        assert!(dbg.contains("<redacted>@valkey.example:6379"), "{dbg}");
+
+        // Plaintext error message also redacts embedded credentials.
+        env.insert("VALKEY_URL", "redis://svc:embedded-url-secret-998877@valkey.example:6379");
+        let err = SpineConfig::from_lookup(&lookup_from(&env)).unwrap_err();
+        assert!(
+            !err.to_string().contains(secret),
+            "error leaked URL secret: {err}"
+        );
+    }
+
+    #[test]
+    fn auth_required_rejects_username_without_password_or_empty_password() {
+        let mut env = base_env();
+        env.remove("VALKEY_PASSWORD");
+        assert!(SpineConfig::from_lookup(&lookup_from(&env)).is_err());
+
+        env.insert("VALKEY_PASSWORD", "");
+        assert!(SpineConfig::from_lookup(&lookup_from(&env)).is_err());
+    }
+
+    #[test]
+    fn rejects_non_positive_read_count_and_overflowing_max_deliveries() {
+        for bad in ["0", "-1"] {
+            let mut env = base_env();
+            env.insert("SPINE_READ_COUNT", bad);
+            assert!(
+                SpineConfig::from_lookup(&lookup_from(&env)).is_err(),
+                "SPINE_READ_COUNT={bad}"
+            );
+        }
+
+        let mut env = base_env();
+        env.insert("SPINE_MAX_DELIVERIES", "4294967296"); // u32::MAX + 1
+        assert!(SpineConfig::from_lookup(&lookup_from(&env)).is_err());
+    }
+
+    #[test]
+    fn load_root_cert_pem_fails_closed_on_missing_or_invalid_ca_file() {
+        // Empty path explicitly opts into system roots.
+        assert_eq!(load_root_cert_pem(Path::new("")).unwrap(), None);
+
+        // Missing file must fail closed, never return Ok(None).
+        let missing = std::env::temp_dir().join(format!("missing-ca-{}.crt", uuid::Uuid::new_v4()));
+        assert!(load_root_cert_pem(&missing).is_err());
+
+        // Non-PEM content must fail closed.
+        let dir = std::env::temp_dir().join(format!("spine-ca-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bad_pem = dir.join("bad.crt");
+        std::fs::write(&bad_pem, b"not a pem certificate").unwrap();
+        assert!(load_root_cert_pem(&bad_pem).is_err());
+
+        // Truncated/corrupt PEM block must fail closed.
+        let corrupt_pem = dir.join("corrupt.crt");
+        std::fs::write(
+            &corrupt_pem,
+            b"-----BEGIN CERTIFICATE-----\n!!!not-base64!!!\n-----END CERTIFICATE-----\n",
+        )
+        .unwrap();
+        assert!(load_root_cert_pem(&corrupt_pem).is_err());
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -30,7 +30,8 @@ mod reader;
 mod scope;
 
 pub use binding::{
-    BindingError, KeyRing, compute_binding_mac, compute_binding_mac_v3, verify_binding,
+    BindingError, KeyRing, MIN_BINDING_KEY_LEN, compute_binding_mac, compute_binding_mac_v3,
+    verify_binding,
 };
 pub use client::{Delivered, Grant, GroupStats, SpineClient};
 pub use config::{
