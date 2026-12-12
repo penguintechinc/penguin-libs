@@ -37,8 +37,8 @@ pub mod telemetry;
 pub mod testing;
 
 pub use config::{OtlpProtocol, ServiceConfig};
-pub use level::{LevelError, LevelHandle};
 pub use error::InitError;
+pub use level::{LevelError, LevelHandle};
 pub use telemetry::{init, TelemetryGuard};
 
 /// The crate's own version, exposed so a service can report it on `/health`
