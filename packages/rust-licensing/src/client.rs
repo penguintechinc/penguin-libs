@@ -51,7 +51,10 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 /// Reads a response body, failing with a decode error once it exceeds
 /// [`MAX_BODY_BYTES`] instead of buffering an unbounded payload.
 async fn read_capped(mut resp: reqwest::Response) -> Result<Vec<u8>, LicenseError> {
-    if resp.content_length().is_some_and(|len| len > MAX_BODY_BYTES as u64) {
+    if resp
+        .content_length()
+        .is_some_and(|len| len > MAX_BODY_BYTES as u64)
+    {
         return Err(LicenseError::Decode("response body too large".to_owned()));
     }
     let mut buf = Vec::new();
@@ -201,7 +204,8 @@ impl LicenseClient {
         // A missing `valid` field defaults to true (a 200 validated the
         // license); an explicit `"valid": false` is honored.
         let bytes = read_capped(resp).await?;
-        serde_json::from_slice(&bytes).map_err(|e| LicenseError::Decode(e.to_string()))
+        serde_json::from_slice(&bytes)
+            .map_err(|e| LicenseError::Decode(e.to_string()))
     }
 
     fn distinct_id(&self) -> String {
@@ -238,8 +242,8 @@ impl LicenseClient {
             return Err(LicenseError::Status(status.as_u16()));
         }
         let bytes = read_capped(resp).await?;
-        let body: serde_json::Value =
-            serde_json::from_slice(&bytes).map_err(|e| LicenseError::Decode(e.to_string()))?;
+        let body: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|e| LicenseError::Decode(e.to_string()))?;
         let mut flags = HashMap::new();
         if let Some(map) = body.get("featureFlags").and_then(|v| v.as_object()) {
             for (key, value) in map {

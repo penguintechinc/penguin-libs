@@ -203,9 +203,6 @@ fn require_secure_url(url: &Url, what: &str) -> Result<(), LicenseError> {
     }
 }
 
-/// Masks a credential for log output: `PENG-****ABCD`. Anything short
-/// enough that a prefix plus suffix would reveal most of it is fully
-/// redacted.
 /// Renders a URL for logs: scheme, host, port and path only — userinfo,
 /// query and fragment (which may carry credentials) are dropped.
 fn redact_url(url: &Url) -> String {
@@ -220,6 +217,9 @@ fn redact_url(url: &Url) -> String {
     out
 }
 
+/// Masks a credential for log output: `PENG-****ABCD`. Anything short
+/// enough that a prefix plus suffix would reveal most of it is fully
+/// redacted.
 fn mask_secret(secret: &str) -> String {
     if secret.chars().count() <= 8 {
         return "****".to_owned();
