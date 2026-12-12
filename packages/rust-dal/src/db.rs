@@ -470,7 +470,8 @@ mod tests {
         let mut cfg = pg();
         cfg.ssl_root_cert = Some("/etc/ssl/ca file.pem".to_string());
         let url = cfg.connection_url();
-        assert!(url.ends_with("verify-full&sslrootcert=%2Fetc%2Fssl%2Fca%20file.pem"));
+        let tail = "verify-full&sslrootcert=%2Fetc%2Fssl%2Fca%20file.pem";
+        assert!(url.ends_with(tail));
         cfg.host = "a:b/c".to_string();
         assert!(cfg.connection_url().contains("@a%3Ab%2Fc:5432/"));
     }
