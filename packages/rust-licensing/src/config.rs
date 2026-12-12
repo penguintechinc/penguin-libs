@@ -355,7 +355,8 @@ mod tests {
     #[test]
     fn debug_redacts_url_userinfo_and_query() {
         let mut cfg = cfg();
-        cfg.server_url = url("https://user:hunter2@license.example.com:8443/lic?token=abc#frag");
+        let raw = "https://user:hunter2@license.example.com:8443/lic?token=abc#frag";
+        cfg.server_url = url(raw);
         cfg.posthog_host = url("https://ph.example.com/?k=zzz");
         let rendered = format!("{cfg:?}");
         for leaked in ["hunter2", "user:", "token=abc", "frag", "k=zzz"] {
