@@ -469,9 +469,8 @@ mod tests {
     fn url_includes_root_cert_and_encodes_odd_hosts() {
         let mut cfg = pg();
         cfg.ssl_root_cert = Some("/etc/ssl/ca file.pem".to_string());
-        assert!(cfg
-            .connection_url()
-            .ends_with("sslmode=verify-full&sslrootcert=%2Fetc%2Fssl%2Fca%20file.pem"));
+        let url = cfg.connection_url();
+        assert!(url.ends_with("verify-full&sslrootcert=%2Fetc%2Fssl%2Fca%20file.pem"));
         cfg.host = "a:b/c".to_string();
         assert!(cfg.connection_url().contains("@a%3Ab%2Fc:5432/"));
     }

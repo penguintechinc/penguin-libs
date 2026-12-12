@@ -131,10 +131,7 @@ impl S3Config {
                 if local || self.allow_insecure_http {
                     Ok(())
                 } else {
-                    Err(DalError::Config(
-                        "S3 endpoint_url must use https:// (set S3_ALLOW_INSECURE_HTTP=true to override)"
-                            .to_owned(),
-                    ))
+                    Err(DalError::Config(HTTPS_REQUIRED.to_owned()))
                 }
             }
             other => Err(DalError::Config(format!(
@@ -143,6 +140,10 @@ impl S3Config {
         }
     }
 }
+
+/// Error text for a plaintext endpoint on a non-loopback host.
+const HTTPS_REQUIRED: &str =
+    "S3 endpoint_url must use https:// (set S3_ALLOW_INSECURE_HTTP=true to override)";
 
 /// Maximum list pages fetched by `list()` before failing (safety cap).
 const MAX_LIST_PAGES: usize = 10_000;
@@ -214,7 +215,8 @@ pub trait StorageStore: Send + Sync {
                 .send()
                 .await
                 .map_err(|e| DalError::Storage(e.to_string()))?;
-            keys.extend(resp.contents.unwrap_or_default().into_iter().filter_map(|o| o.key));
+            let page = resp.contents.unwrap_or_default();
+            keys.extend(page.into_iter().filter_map(|o| o.key));
             if resp.is_truncated != Some(true) {
                 return Ok(keys);
             }
@@ -602,7 +604,8 @@ mod tests {
     fn endpoint_scheme_enforced() {
         let ok = |v| S3Config::from_figment(Figment::new().merge(Serialized::defaults(v)));
         assert!(ok(json!({"endpoint_url": "http://minio.example.com:9000"})).is_err());
-        assert!(ok(json!({"endpoint_url": "http://minio.example.com", "allow_insecure_http": true})).is_ok());
+        let insecure = json!({"endpoint_url": "http://minio.example.com", "allow_insecure_http": true});
+        assert!(ok(insecure).is_ok());
         assert!(ok(json!({"endpoint_url": "http://localhost:9000"})).is_ok());
         assert!(ok(json!({"endpoint_url": "http://127.0.0.1:9000"})).is_ok());
         assert!(ok(json!({"endpoint_url": "http://[::1]:9000"})).is_ok());
@@ -628,11 +631,13 @@ mod tests {
 
     #[tokio::test]
     async fn list_paginates() {
+        const LAST: &str = "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>b</Key></Contents></ListBucketResult>";
+        const FIRST: &str = "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>T1</NextContinuationToken><Contents><Key>a</Key></Contents></ListBucketResult>";
         let (ep, seen) = fake_s3(|line| {
             if line.contains("continuation-token=T1") {
-                http("200 OK", "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>b</Key></Contents></ListBucketResult>")
+                http("200 OK", LAST)
             } else {
-                http("200 OK", "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>T1</NextContinuationToken><Contents><Key>a</Key></Contents></ListBucketResult>")
+                http("200 OK", FIRST)
             }
         })
         .await;
