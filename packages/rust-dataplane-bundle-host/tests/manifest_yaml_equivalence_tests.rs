@@ -1,6 +1,6 @@
 //! YAML parse-equivalence regression suite for the `serde_yaml_ng` ->
 //! `serde-saphyr` swap (RUSTSEC-2024-0449). Pins what
-//! [`penguin_bundle_host::manifest::parse_raw_yaml`] produces for a corpus of
+//! [`rust_dataplane_bundle_host::manifest::parse_raw_yaml`] produces for a corpus of
 //! representative and adversarial `bundle.yaml` inputs, so a future parser
 //! upgrade or option change that alters manifest semantics fails loudly.
 //!
@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use penguin_bundle_host::manifest::{
+use rust_dataplane_bundle_host::manifest::{
     parse_raw_yaml, schema::RawManifest, validate, Manifest, ValidationContext,
 };
 

@@ -6,7 +6,7 @@
 
 use std::io::Cursor;
 
-use penguin_bundle_host::wire::{
+use rust_dataplane_bundle_host::wire::{
     read_frame, write_frame, CapabilityKind, CorrelationTable, ErrorBody, ErrorCode, ExportKind,
     Frame, HelloBody, HelloLimits, HelloOkBody, HostCallBody, HostResultBody, HostResultError,
     IdAllocator, InvokeBody, LoadBody, LoadLimits, LoadedBody, Message, ResultBody, SandboxInfo,
@@ -311,7 +311,7 @@ async fn write_frame_then_read_frame_round_trips_over_a_duplex_stream() {
 
 #[tokio::test]
 async fn read_frame_rejects_a_length_over_max_frame_bytes() {
-    use penguin_bundle_host::wire::{FrameError, MAX_FRAME_BYTES};
+    use rust_dataplane_bundle_host::wire::{FrameError, MAX_FRAME_BYTES};
 
     let mut buf = Vec::new();
     buf.extend_from_slice(&(MAX_FRAME_BYTES + 1).to_be_bytes());
@@ -339,13 +339,13 @@ async fn read_frame_reports_malformed_json_without_panicking() {
         .expect_err("must reject malformed JSON");
     assert!(matches!(
         err,
-        penguin_bundle_host::wire::FrameError::Malformed(_)
+        rust_dataplane_bundle_host::wire::FrameError::Malformed(_)
     ));
 }
 
 #[tokio::test]
 async fn write_frame_rejects_a_payload_over_max_frame_bytes() {
-    use penguin_bundle_host::wire::{FrameError, MAX_FRAME_BYTES};
+    use rust_dataplane_bundle_host::wire::{FrameError, MAX_FRAME_BYTES};
 
     // A payload string alone, well past MAX_FRAME_BYTES once JSON-encoded.
     let oversized = Frame::new(
@@ -372,7 +372,7 @@ async fn write_frame_rejects_a_payload_over_max_frame_bytes() {
 
 #[test]
 fn capability_from_str_maps_every_known_name_and_rejects_unknown() {
-    use penguin_bundle_host::wire::message::capability_from_str;
+    use rust_dataplane_bundle_host::wire::message::capability_from_str;
 
     assert_eq!(capability_from_str("http"), Some(CapabilityKind::Http));
     assert_eq!(capability_from_str("kv"), Some(CapabilityKind::Kv));
@@ -418,7 +418,7 @@ fn correlation_table_rejects_double_registration_and_unknown_completion() {
     let err = table.register(1).expect_err("second register must fail");
     assert_eq!(
         err,
-        penguin_bundle_host::wire::CorrelationError::AlreadyRegistered(1)
+        rust_dataplane_bundle_host::wire::CorrelationError::AlreadyRegistered(1)
     );
 
     let err = table
@@ -426,7 +426,7 @@ fn correlation_table_rejects_double_registration_and_unknown_completion() {
         .expect_err("completing an unregistered id must fail");
     assert_eq!(
         err,
-        penguin_bundle_host::wire::CorrelationError::Unknown(999)
+        rust_dataplane_bundle_host::wire::CorrelationError::Unknown(999)
     );
 }
 
@@ -629,4 +629,149 @@ fn connector_build_request_invoke_frame_round_trips_with_action_payload() {
     assert_eq!(value["export"], "connector_build_request");
     let round_tripped: Frame = serde_json::from_value(value).expect("deserialize");
     assert_eq!(round_tripped, frame);
+}
+
+#[tokio::test]
+async fn read_frame_rejects_unsupported_protocol_version() {
+    use rust_dataplane_bundle_host::wire::FrameError;
+
+    let payload = br#"{"v":2,"id":1,"kind":"ping"}"#;
+    let mut wire_bytes = (payload.len() as u32).to_be_bytes().to_vec();
+    wire_bytes.extend_from_slice(payload);
+
+    let mut cursor = Cursor::new(wire_bytes);
+    let err = read_frame(&mut cursor)
+        .await
+        .expect_err("must reject v != PROTOCOL_VERSION");
+    assert!(
+        matches!(err, FrameError::UnsupportedVersion { version: 2 }),
+        "expected UnsupportedVersion {{ version: 2 }}, got {err:?}"
+    );
+}
+
+#[test]
+fn host_result_enforces_result_xor_error_invariant_on_deserialize() {
+    let both = r#"{"v":1,"id":10,"kind":"host-result","result":{"ok":true},"error":{"code":"E","message":"bad"}}"#;
+    assert!(
+        serde_json::from_str::<Frame>(both).is_err(),
+        "both result and error must fail deserialization"
+    );
+
+    let neither = r#"{"v":1,"id":10,"kind":"host-result"}"#;
+    assert!(
+        serde_json::from_str::<Frame>(neither).is_err(),
+        "neither result nor error must fail deserialization"
+    );
+
+    let only_result = r#"{"v":1,"id":10,"kind":"host-result","result":{"ok":true}}"#;
+    let decoded: Frame = serde_json::from_str(only_result).expect("only result decodes");
+    assert!(matches!(
+        decoded.message,
+        Message::HostResult(HostResultBody {
+            result: Some(_),
+            error: None
+        })
+    ));
+
+    let only_error = r#"{"v":1,"id":10,"kind":"host-result","error":{"code":"E","message":"bad"}}"#;
+    let decoded: Frame = serde_json::from_str(only_error).expect("only error decodes");
+    assert!(matches!(
+        decoded.message,
+        Message::HostResult(HostResultBody {
+            result: None,
+            error: Some(_)
+        })
+    ));
+}
+
+#[test]
+fn id_allocator_default_starts_at_one() {
+    let alloc = IdAllocator::default();
+    assert_eq!(alloc.next_id(), 1);
+    assert_eq!(alloc.next_id(), 2);
+}
+
+#[test]
+fn correlation_table_enforces_max_in_flight_cap() {
+    use rust_dataplane_bundle_host::wire::{CorrelationError, DEFAULT_MAX_IN_FLIGHT};
+
+    assert_eq!(
+        CorrelationTable::new().max_in_flight(),
+        DEFAULT_MAX_IN_FLIGHT
+    );
+    assert_eq!(
+        CorrelationTable::default().max_in_flight(),
+        DEFAULT_MAX_IN_FLIGHT
+    );
+
+    let table = CorrelationTable::with_max_in_flight(2);
+    let _rx1 = table.register(1).expect("first fits");
+    let _rx2 = table.register(2).expect("second fits");
+    assert_eq!(
+        table.register(3).unwrap_err(),
+        CorrelationError::CapacityExceeded { max: 2 }
+    );
+
+    table.cancel(1);
+    let _rx3 = table.register(3).expect("freed slot fits");
+}
+
+#[test]
+fn wire_reexported_capability_from_str_covers_all_variants() {
+    use rust_dataplane_bundle_host::wire::capability_from_str;
+
+    for (name, expected) in [
+        ("http", CapabilityKind::Http),
+        ("kv", CapabilityKind::Kv),
+        ("db", CapabilityKind::Db),
+        ("relay", CapabilityKind::Relay),
+        ("flags", CapabilityKind::Flags),
+        ("log", CapabilityKind::Log),
+        ("clock", CapabilityKind::Clock),
+        ("context", CapabilityKind::Context),
+        ("transport", CapabilityKind::Transport),
+        ("reputation", CapabilityKind::Reputation),
+        ("economy", CapabilityKind::Economy),
+    ] {
+        assert_eq!(capability_from_str(name), Some(expected), "{name}");
+    }
+    assert_eq!(capability_from_str("nonexistent"), None);
+}
+
+#[test]
+fn load_and_unload_tenant_id_supports_i64_values_above_i32_max() {
+    let big_tenant: i64 = i64::from(i32::MAX) + 42;
+    let load = Frame::new(
+        1,
+        Message::Load(LoadBody {
+            app_id: "penguintechinc.waddles.music".to_string(),
+            version: "1.0.0".to_string(),
+            digest: format!("sha256:{}", "a".repeat(64)),
+            component_key: "c".to_string(),
+            sidecar_key: "s".to_string(),
+            capabilities: vec![CapabilityKind::Http],
+            limits: LoadLimits {
+                timeout_ms: 1000,
+                memory_mb: 32,
+            },
+            tenant_id: big_tenant,
+            community_id: 7,
+        }),
+    );
+    let json = serde_json::to_string(&load).expect("serialize load");
+    let decoded: Frame = serde_json::from_str(&json).expect("deserialize load");
+    assert_eq!(decoded, load);
+
+    let unload = Frame::new(
+        2,
+        Message::Unload(UnloadBody {
+            app_id: "penguintechinc.waddles.music".to_string(),
+            digest: format!("sha256:{}", "a".repeat(64)),
+            tenant_id: big_tenant,
+            community_id: 7,
+        }),
+    );
+    let json = serde_json::to_string(&unload).expect("serialize unload");
+    let decoded: Frame = serde_json::from_str(&json).expect("deserialize unload");
+    assert_eq!(decoded, unload);
 }

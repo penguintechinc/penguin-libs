@@ -1,10 +1,10 @@
 //! Coverage for the two thin surfaces around the 31-rule validator: every
-//! [`Reason`]'s stable string ([`penguin_bundle_host::manifest::error`]) and
+//! [`Reason`]'s stable string ([`rust_dataplane_bundle_host::manifest::error`]) and
 //! the [`parse_yaml`] convenience function that parses-then-validates in
-//! one call ([`penguin_bundle_host::manifest`]).
+//! one call ([`rust_dataplane_bundle_host::manifest`]).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use penguin_bundle_host::manifest::{parse_yaml, ParseError, Reason, ValidationContext};
+use rust_dataplane_bundle_host::manifest::{parse_yaml, ParseError, Reason, ValidationContext};
 
 /// Every [`Reason`] variant paired with the exact machine-checkable string
 /// it must serialize to (spec §6.4.4's `reason` column / `app_manifest.py`'s
@@ -71,6 +71,10 @@ fn all_reasons_with_expected_strings() -> Vec<(Reason, &'static str)> {
         (Reason::InvalidRoutesToTarget, "invalid_routes_to_target"),
         (Reason::UnknownRoutesToTarget, "unknown_routes_to_target"),
         (Reason::ForbiddenHostImport, "forbidden_host_import"),
+        (Reason::InvalidBundleKind, "invalid_bundle_kind"),
+        (Reason::InvalidNetworkRule, "invalid_network_rule"),
+        (Reason::InvalidRequires, "invalid_requires"),
+        (Reason::InvalidStagePath, "invalid_stage_path"),
     ]
 }
 
@@ -79,8 +83,8 @@ fn every_reason_as_str_and_display_match_the_stable_code() {
     let pairs = all_reasons_with_expected_strings();
     assert_eq!(
         pairs.len(),
-        35,
-        "expected all 35 distinct Reason variants to be listed"
+        39,
+        "expected all 39 distinct Reason variants to be listed"
     );
 
     for (reason, expected) in pairs {
@@ -92,8 +96,10 @@ fn every_reason_as_str_and_display_match_the_stable_code() {
 
 #[test]
 fn manifest_error_display_includes_reason_and_detail() {
-    let err =
-        penguin_bundle_host::manifest::ManifestError::new(Reason::BadSemver, "1.2 is not semver");
+    let err = rust_dataplane_bundle_host::manifest::ManifestError::new(
+        Reason::BadSemver,
+        "1.2 is not semver",
+    );
     let rendered = err.to_string();
     assert!(rendered.contains("bad_semver"));
     assert!(rendered.contains("1.2 is not semver"));
