@@ -835,7 +835,8 @@ mod tests {
             }
         })
         .await;
-        assert_eq!(store(&ep).list("").await.expect("list"), vec!["a", "b"]);
+        let keys = store(&ep).list("").await.expect("list");
+        assert_eq!(keys, vec!["a", "b"]);
         assert_eq!(seen.lock().expect("lock").len(), 2);
     }
 
