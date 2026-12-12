@@ -48,17 +48,22 @@ fn classify(status: u16) -> LicenseError {
 /// Upper bound on any response body read from the license/PostHog servers.
 const MAX_BODY_BYTES: usize = 256 * 1024;
 
+fn transport_err(e: reqwest::Error) -> LicenseError {
+    LicenseError::Transport(e.to_string())
+}
+
+fn decode_err(e: serde_json::Error) -> LicenseError {
+    LicenseError::Decode(e.to_string())
+}
+
 /// Reads a response body, failing with a decode error once it exceeds
 /// [`MAX_BODY_BYTES`] instead of buffering an unbounded payload.
 async fn read_capped(mut resp: reqwest::Response) -> Result<Vec<u8>, LicenseError> {
-    if resp
-        .content_length()
-        .is_some_and(|len| len > MAX_BODY_BYTES as u64)
-    {
+    if resp.content_length().unwrap_or(0) > MAX_BODY_BYTES as u64 {
         return Err(LicenseError::Decode("response body too large".to_owned()));
     }
     let mut buf = Vec::new();
-    while let Some(chunk) = resp.chunk().await? {
+    while let Some(chunk) = resp.chunk().await.map_err(transport_err)? {
         if buf.len() + chunk.len() > MAX_BODY_BYTES {
             return Err(LicenseError::Decode("response body too large".to_owned()));
         }
@@ -204,8 +209,7 @@ impl LicenseClient {
         // A missing `valid` field defaults to true (a 200 validated the
         // license); an explicit `"valid": false` is honored.
         let bytes = read_capped(resp).await?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| LicenseError::Decode(e.to_string()))
+        serde_json::from_slice(&bytes).map_err(decode_err)
     }
 
     fn distinct_id(&self) -> String {
@@ -242,8 +246,7 @@ impl LicenseClient {
             return Err(LicenseError::Status(status.as_u16()));
         }
         let bytes = read_capped(resp).await?;
-        let body: serde_json::Value = serde_json::from_slice(&bytes)
-            .map_err(|e| LicenseError::Decode(e.to_string()))?;
+        let body: serde_json::Value = serde_json::from_slice(&bytes).map_err(decode_err)?;
         let mut flags = HashMap::new();
         if let Some(map) = body.get("featureFlags").and_then(|v| v.as_object()) {
             for (key, value) in map {

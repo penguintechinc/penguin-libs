@@ -756,12 +756,10 @@ async fn redirects_are_not_followed() {
     let server = MockServer::start().await;
     let target = MockServer::start().await;
     mock_validate(&target, validate_body()).await;
+    let location = format!("{}/api/v2/validate", target.uri());
     Mock::given(method("POST"))
         .and(path("/api/v2/validate"))
-        .respond_with(
-            ResponseTemplate::new(302)
-                .insert_header("location", format!("{}/api/v2/validate", target.uri())),
-        )
+        .respond_with(ResponseTemplate::new(302).insert_header("location", location))
         .mount(&server)
         .await;
 
