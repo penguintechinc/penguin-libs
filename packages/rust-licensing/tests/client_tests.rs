@@ -774,15 +774,13 @@ async fn redirects_are_not_followed() {
 async fn oversized_response_body_is_rejected() {
     let server = MockServer::start().await;
     let big = "x".repeat(300 * 1024);
+    let body = format!("{{\"customer\":\"{big}\"}}");
     Mock::given(method("POST"))
         .and(path("/api/v2/validate"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(format!("{{\"customer\":\"{big}\"}}")))
+        .respond_with(ResponseTemplate::new(200).set_body_string(body))
         .mount(&server)
         .await;
 
     let client = LicenseClient::new(test_config(&server)).unwrap();
-    assert!(matches!(
-        client.refresh().await,
-        Err(LicenseError::Decode(_))
-    ));
+    assert!(matches!(client.refresh().await, Err(LicenseError::Decode(_))));
 }

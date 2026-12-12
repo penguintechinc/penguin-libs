@@ -346,7 +346,8 @@ mod tests {
     fn missing_valid_defaults_true_explicit_false_is_honored() {
         let missing: LicenseInfo = serde_json::from_str("{}").expect("deserialize");
         assert!(missing.valid);
-        let explicit: LicenseInfo = serde_json::from_str(r#"{"valid":false}"#).expect("deserialize");
+        let explicit: LicenseInfo =
+            serde_json::from_str(r#"{"valid":false}"#).expect("deserialize");
         assert!(!explicit.valid);
     }
 

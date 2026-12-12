@@ -51,10 +51,7 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 /// Reads a response body, failing with a decode error once it exceeds
 /// [`MAX_BODY_BYTES`] instead of buffering an unbounded payload.
 async fn read_capped(mut resp: reqwest::Response) -> Result<Vec<u8>, LicenseError> {
-    if resp
-        .content_length()
-        .is_some_and(|len| len > MAX_BODY_BYTES as u64)
-    {
+    if resp.content_length().is_some_and(|len| len > MAX_BODY_BYTES as u64) {
         return Err(LicenseError::Decode("response body too large".to_owned()));
     }
     let mut buf = Vec::new();
