@@ -1,3 +1,6 @@
+// Copyright 2026 Penguin Tech Inc
+// SPDX-License-Identifier: MPL-2.0
+
 //! Twitch IRC chat transport: connect, register, receive `PRIVMSG` lines,
 //! send one outbound message.
 //!
@@ -113,14 +116,14 @@ pub struct ChatMessage {
     pub tags: Option<String>,
 }
 
-/// Strip CR/LF and every other C0 control character (`\x00`-`\x1F`) before
-/// an IRC wire write — an unsanitized message or channel name lets a
+/// Strip CR/LF, every other C0 control character (`\x00`-`\x1F`), and DEL
+/// (`\x7F`) before an IRC wire write — an unsanitized component lets a
 /// payload smuggle a second wire command (CRLF injection).
 #[must_use]
 pub fn sanitize_irc_component(value: &str) -> String {
     value
         .chars()
-        .filter(|c| !matches!(*c, '\u{0}'..='\u{1f}'))
+        .filter(|c| !matches!(*c, '\u{0}'..='\u{1f}' | '\u{7f}'))
         .collect()
 }
 
@@ -154,19 +157,28 @@ pub fn parse_privmsg_line(line: &str) -> Option<ChatMessage> {
     })
 }
 
-async fn write_line<W: AsyncWrite + Unpin>(writer: &mut W, line: &str) -> Result<(), TwitchError> {
-    writer
-        .write_all(line.as_bytes())
+async fn write_line<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    line: &str,
+    timeout: Duration,
+) -> Result<(), TwitchError> {
+    let write_fut = async {
+        writer
+            .write_all(line.as_bytes())
+            .await
+            .map_err(|e| TwitchError::Connection(e.to_string()))?;
+        writer
+            .write_all(b"\r\n")
+            .await
+            .map_err(|e| TwitchError::Connection(e.to_string()))?;
+        writer
+            .flush()
+            .await
+            .map_err(|e| TwitchError::Connection(e.to_string()))
+    };
+    tokio::time::timeout(timeout, write_fut)
         .await
-        .map_err(|e| TwitchError::Connection(e.to_string()))?;
-    writer
-        .write_all(b"\r\n")
-        .await
-        .map_err(|e| TwitchError::Connection(e.to_string()))?;
-    writer
-        .flush()
-        .await
-        .map_err(|e| TwitchError::Connection(e.to_string()))
+        .map_err(|_elapsed| TwitchError::Connection("irc write timed out".into()))?
 }
 
 /// Maximum bytes accepted for one inbound IRC line, including its CRLF.
@@ -245,6 +257,7 @@ async fn wait_for_registration<R: AsyncBufRead + Unpin>(
 pub struct IrcConnection<S> {
     reader: BufReader<ReadHalf<S>>,
     writer: WriteHalf<S>,
+    write_timeout: Duration,
     /// The joined channel name, normalized to always start with `#`.
     pub channel: String,
 }
@@ -268,7 +281,8 @@ where
     /// `001`, then `JOIN` the configured channel — byte-identical sequence
     /// to `IrcTransport._connect_and_register`.
     pub async fn connect_and_register(mut stream: S, cfg: &IrcConfig) -> Result<Self, TwitchError> {
-        if cfg.nick.is_empty() {
+        let nick = sanitize_irc_component(&cfg.nick);
+        if nick.is_empty() {
             return Err(TwitchError::Config(
                 "irc config missing required 'nick'".into(),
             ));
@@ -278,35 +292,66 @@ where
                 "irc config missing required 'channel'".into(),
             ));
         }
+        let sanitized_channel = sanitize_irc_component(&cfg.channel);
+        if sanitized_channel.contains(' ') || sanitized_channel.contains(',') {
+            return Err(TwitchError::Config(
+                "irc channel name must not contain spaces or commas".into(),
+            ));
+        }
+        let channel = if sanitized_channel.starts_with('#') {
+            sanitized_channel
+        } else {
+            format!("#{sanitized_channel}")
+        };
+        if channel.len() <= 1 {
+            return Err(TwitchError::Config(
+                "irc config missing required 'channel'".into(),
+            ));
+        }
 
         if let Some(password) = &cfg.password {
-            write_line(&mut stream, &format!("PASS {password}")).await?;
-        }
-        write_line(&mut stream, &format!("NICK {}", cfg.nick)).await?;
-        write_line(&mut stream, &format!("USER {} 0 * :{}", cfg.nick, cfg.nick)).await?;
-        if !cfg.cap_requests.is_empty() {
+            let sanitized_password = sanitize_irc_component(password);
             write_line(
                 &mut stream,
-                &format!("CAP REQ :{}", cfg.cap_requests.join(" ")),
+                &format!("PASS {sanitized_password}"),
+                cfg.timeout,
             )
             .await?;
+        }
+        write_line(&mut stream, &format!("NICK {nick}"), cfg.timeout).await?;
+        write_line(
+            &mut stream,
+            &format!("USER {nick} 0 * :{nick}"),
+            cfg.timeout,
+        )
+        .await?;
+        if !cfg.cap_requests.is_empty() {
+            let sanitized_caps: Vec<String> = cfg
+                .cap_requests
+                .iter()
+                .map(|cap| sanitize_irc_component(cap))
+                .filter(|cap| !cap.is_empty())
+                .collect();
+            if !sanitized_caps.is_empty() {
+                write_line(
+                    &mut stream,
+                    &format!("CAP REQ :{}", sanitized_caps.join(" ")),
+                    cfg.timeout,
+                )
+                .await?;
+            }
         }
 
         let (read_half, mut write_half) = tokio::io::split(stream);
         let mut reader = BufReader::new(read_half);
         wait_for_registration(&mut reader, cfg.timeout).await?;
 
-        let sanitized = sanitize_irc_component(&cfg.channel);
-        let channel = if sanitized.starts_with('#') {
-            sanitized
-        } else {
-            format!("#{sanitized}")
-        };
-        write_line(&mut write_half, &format!("JOIN {channel}")).await?;
+        write_line(&mut write_half, &format!("JOIN {channel}"), cfg.timeout).await?;
 
         Ok(Self {
             reader,
             writer: write_half,
+            write_timeout: cfg.timeout,
             channel,
         })
     }
@@ -322,7 +367,13 @@ where
             };
             let text = line.trim_end();
             if let Some(rest) = text.strip_prefix("PING") {
-                write_line(&mut self.writer, &format!("PONG{rest}")).await?;
+                let sanitized_rest = sanitize_irc_component(rest);
+                write_line(
+                    &mut self.writer,
+                    &format!("PONG{sanitized_rest}"),
+                    self.write_timeout,
+                )
+                .await?;
                 continue;
             }
             if let Some(msg) = parse_privmsg_line(text) {
@@ -345,9 +396,10 @@ where
         write_line(
             &mut self.writer,
             &format!("PRIVMSG {} :{}", self.channel, sanitized),
+            self.write_timeout,
         )
         .await?;
-        write_line(&mut self.writer, "QUIT").await
+        write_line(&mut self.writer, "QUIT", self.write_timeout).await
     }
 }
 
@@ -432,9 +484,14 @@ pub async fn connect(cfg: &IrcConfig) -> Result<IrcConnection<IrcStream>, Twitch
         let server_name = ServerName::try_from(cfg.host.clone()).map_err(|e| {
             TwitchError::Config(format!("invalid TLS server name '{}': {e}", cfg.host))
         })?;
-        let tls_stream = connector
-            .connect(server_name, tcp)
+        let tls_stream = tokio::time::timeout(cfg.timeout, connector.connect(server_name, tcp))
             .await
+            .map_err(|_elapsed| {
+                TwitchError::Connection(format!(
+                    "TLS handshake to {}:{} timed out",
+                    cfg.host, cfg.port
+                ))
+            })?
             .map_err(|e| TwitchError::Connection(e.to_string()))?;
         IrcStream::Tls(Box::new(tls_stream))
     } else {
@@ -501,10 +558,52 @@ mod tests {
     fn sanitize_strips_control_chars_only() {
         assert_eq!(sanitize_irc_component("hello\r\nworld"), "helloworld");
         assert_eq!(
-            sanitize_irc_component("no\tcontrol\x01here"),
-            "nocontrolhere"
+            sanitize_irc_component("no\tcontrol\x01here\x7f!"),
+            "nocontrolhere!"
         );
         assert_eq!(sanitize_irc_component("unchanged"), "unchanged");
+    }
+
+    #[tokio::test]
+    async fn registration_sanitizes_password_nick_caps_and_pong() {
+        let (client, server) = tokio::io::duplex(8192);
+        let script = vec![
+            ":tmi.twitch.tv 001 bot :Welcome\r\n".to_string(),
+            "PING :tmi.twitch.tv\x00\x7f\r\n".to_string(),
+            ":alice!alice@alice.tmi.twitch.tv PRIVMSG #dallas :ok\r\n".to_string(),
+        ];
+        let server_task = spawn_fake_server(server, script).await;
+
+        let mut cfg = IrcConfig::new("irc.chat.twitch.tv", "bot\r\nQUIT", "dallas");
+        cfg.password = Some("oauth:abc\r\nJOIN #evil\x7f".to_string());
+        cfg.cap_requests = vec!["twitch.tv/tags\r\nPRIVMSG #evil :hi".to_string()];
+        let mut conn = IrcConnection::connect_and_register(client, &cfg)
+            .await
+            .expect("registers");
+        let msg = conn.recv().await.expect("ok").expect("msg");
+        assert_eq!(msg.text, "ok");
+        drop(conn);
+
+        let received = server_task.await.expect("server");
+        assert!(received.contains("PASS oauth:abcJOIN #evil\r\n"));
+        assert!(received.contains("NICK botQUIT\r\n"));
+        assert!(received.contains("CAP REQ :twitch.tv/tagsPRIVMSG #evil :hi\r\n"));
+        assert!(received.contains("PONG :tmi.twitch.tv\r\n"));
+    }
+
+    #[tokio::test]
+    async fn channel_rejects_spaces_and_commas() {
+        for bad_channel in ["dallas,evil", "dallas evil", "#a b", "#a,b", "\r\n"] {
+            let (client, _server) = tokio::io::duplex(8192);
+            let cfg = IrcConfig::new("irc.chat.twitch.tv", "bot", bad_channel);
+            let err = IrcConnection::connect_and_register(client, &cfg)
+                .await
+                .expect_err("unsafe channel must be rejected");
+            assert!(
+                matches!(err, TwitchError::Config(_)),
+                "expected Config error for {bad_channel:?}, got {err:?}"
+            );
+        }
     }
 
     #[test]

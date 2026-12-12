@@ -1,3 +1,6 @@
+// Copyright 2026 Penguin Tech Inc
+// SPDX-License-Identifier: MPL-2.0
+
 //! Discord REST message sender: `POST /channels/{channel_id}/messages`.
 //!
 //! Ports `core/svc_action/bundles/discord_send_action.py::send_message`'s
@@ -11,8 +14,66 @@
 //! infrastructure, not bundle-controlled egress (design spec §10.6: "ingest's
 //! own outbound connections are infrastructure, not bundle egress").
 
+use std::time::Duration;
+
 use crate::error::DiscordError;
 use crate::gateway::DEFAULT_API_BASE;
+
+/// Default TCP/TLS connect timeout for Discord REST requests.
+pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Default end-to-end request timeout for Discord REST requests.
+pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Maximum response body bytes read from Discord REST endpoints (256 KiB).
+pub const MAX_RESPONSE_BODY_BYTES: usize = 256 * 1024;
+
+/// Validate a Discord snowflake `channel_id`: 17–20 ASCII digits.
+pub fn validate_channel_id(channel_id: &str) -> Result<(), DiscordError> {
+    if channel_id.is_empty() {
+        return Err(DiscordError::Config("missing required channel_id".into()));
+    }
+    if !(17..=20).contains(&channel_id.len()) || !channel_id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(DiscordError::Config(
+            "invalid channel_id: expected 17-20 ASCII digits".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Build a hardened `reqwest::Client` with connect/request timeouts and
+/// redirects disabled (`redirect::Policy::none()`).
+pub fn build_http_client() -> Result<reqwest::Client, DiscordError> {
+    reqwest::Client::builder()
+        .connect_timeout(DEFAULT_CONNECT_TIMEOUT)
+        .timeout(DEFAULT_REQUEST_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| DiscordError::Config(format!("failed to build HTTP client: {e}")))
+}
+
+async fn read_capped_body(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, DiscordError> {
+    let mut buf = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| DiscordError::Http(e.to_string()))?
+    {
+        let remaining = max_bytes.saturating_sub(buf.len());
+        if remaining == 0 {
+            break;
+        }
+        let take = chunk.len().min(remaining);
+        buf.extend_from_slice(&chunk[..take]);
+        if buf.len() >= max_bytes {
+            break;
+        }
+    }
+    Ok(buf)
+}
 
 /// Discord REST sender configuration.
 #[derive(Clone)]
@@ -62,14 +123,15 @@ pub async fn send_message(
     channel_id: &str,
     text: &str,
 ) -> Result<SendResult, DiscordError> {
-    if channel_id.is_empty() {
-        return Err(DiscordError::Config("missing required channel_id".into()));
-    }
+    validate_channel_id(channel_id)?;
     if text.is_empty() {
         return Err(DiscordError::Config("missing required text".into()));
     }
 
-    let url = format!("{}/channels/{channel_id}/messages", cfg.api_base);
+    let url = format!(
+        "{}/channels/{channel_id}/messages",
+        cfg.api_base.trim_end_matches('/')
+    );
     let response = client
         .post(&url)
         .header("Authorization", format!("Bot {}", cfg.bot_token))
@@ -93,8 +155,17 @@ pub async fn send_message(
     if status.as_u16() == 401 || status.as_u16() == 403 {
         return Err(DiscordError::AuthRejected(status.as_u16()));
     }
+    if status.is_redirection() {
+        return Err(DiscordError::Http(format!(
+            "unexpected redirect HTTP {}",
+            status.as_u16()
+        )));
+    }
     if status.is_client_error() {
-        let body = response.text().await.unwrap_or_default();
+        let raw = read_capped_body(response, MAX_RESPONSE_BODY_BYTES)
+            .await
+            .unwrap_or_default();
+        let body = String::from_utf8_lossy(&raw);
         return Err(DiscordError::ClientError {
             status: status.as_u16(),
             body: body.chars().take(200).collect(),
@@ -105,9 +176,8 @@ pub async fn send_message(
     }
 
     let http_status = status.as_u16();
-    let message_id = response
-        .json::<serde_json::Value>()
-        .await
+    let raw = read_capped_body(response, MAX_RESPONSE_BODY_BYTES).await?;
+    let message_id = serde_json::from_slice::<serde_json::Value>(&raw)
         .ok()
         .and_then(|body| {
             body.get("id")
@@ -121,20 +191,29 @@ pub async fn send_message(
     })
 }
 
-/// Sender: a thin wrapper pairing a `reqwest::Client` with [`DiscordConfig`].
+/// Sender: a thin wrapper pairing a hardened `reqwest::Client` with
+/// [`DiscordConfig`].
 pub struct DiscordRestSender {
     client: reqwest::Client,
     config: DiscordConfig,
 }
 
 impl DiscordRestSender {
-    /// Build a sender with a fresh `reqwest::Client` for the given config.
+    /// Build a sender with a hardened `reqwest::Client` (timeouts + no
+    /// redirects) for the given config.
     #[must_use]
     pub fn new(config: DiscordConfig) -> Self {
-        Self {
-            client: reqwest::Client::new(),
-            config,
-        }
+        let client = build_http_client().unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "falling back to default reqwest::Client");
+            reqwest::Client::new()
+        });
+        Self { client, config }
+    }
+
+    /// Fallible constructor returning any HTTP client build error.
+    pub fn try_new(config: DiscordConfig) -> Result<Self, DiscordError> {
+        let client = build_http_client()?;
+        Ok(Self { client, config })
     }
 
     /// Send one chat message to `channel_id`.
@@ -150,6 +229,8 @@ mod tests {
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
+    const CHANNEL_ID: &str = "123456789012345678";
+
     fn cfg_for(server: &MockServer) -> DiscordConfig {
         DiscordConfig {
             bot_token: "tok".to_string(),
@@ -157,18 +238,43 @@ mod tests {
         }
     }
 
+    #[test]
+    fn validate_channel_id_accepts_17_to_20_digits() {
+        assert!(validate_channel_id("12345678901234567").is_ok());
+        assert!(validate_channel_id("123456789012345678").is_ok());
+        assert!(validate_channel_id("12345678901234567890").is_ok());
+    }
+
+    #[test]
+    fn validate_channel_id_rejects_malformed_values() {
+        for bad in [
+            "",
+            "6",
+            "1234567890123456",
+            "123456789012345678901",
+            "12345678901234567a",
+            "../guilds/12345678",
+            "12345678901234567 ",
+        ] {
+            assert!(
+                matches!(validate_channel_id(bad), Err(DiscordError::Config(_))),
+                "expected Config error for {bad:?}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn send_message_success_parses_id() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/channels/6/messages"))
+            .and(path(format!("/channels/{CHANNEL_ID}/messages")))
             .and(header("Authorization", "Bot tok"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": "42"})))
             .mount(&server)
             .await;
 
-        let client = reqwest::Client::new();
-        let result = send_message(&client, &cfg_for(&server), "6", "hi")
+        let client = build_http_client().expect("client");
+        let result = send_message(&client, &cfg_for(&server), CHANNEL_ID, "hi")
             .await
             .expect("should succeed");
         assert_eq!(result.http_status, 200);
@@ -179,13 +285,13 @@ mod tests {
     async fn send_message_rate_limited_is_retryable() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/channels/6/messages"))
+            .and(path(format!("/channels/{CHANNEL_ID}/messages")))
             .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "3"))
             .mount(&server)
             .await;
 
-        let client = reqwest::Client::new();
-        let err = send_message(&client, &cfg_for(&server), "6", "hi")
+        let client = build_http_client().expect("client");
+        let err = send_message(&client, &cfg_for(&server), CHANNEL_ID, "hi")
             .await
             .expect_err("should fail");
         assert!(err.is_retryable());
@@ -198,13 +304,13 @@ mod tests {
     async fn send_message_auth_rejected_is_not_retryable() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/channels/6/messages"))
+            .and(path(format!("/channels/{CHANNEL_ID}/messages")))
             .respond_with(ResponseTemplate::new(401))
             .mount(&server)
             .await;
 
-        let client = reqwest::Client::new();
-        let err = send_message(&client, &cfg_for(&server), "6", "hi")
+        let client = build_http_client().expect("client");
+        let err = send_message(&client, &cfg_for(&server), CHANNEL_ID, "hi")
             .await
             .expect_err("should fail");
         assert!(!err.is_retryable());
@@ -212,16 +318,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn send_message_does_not_follow_redirects() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(format!("/channels/{CHANNEL_ID}/messages")))
+            .respond_with(
+                ResponseTemplate::new(302).insert_header("Location", "https://evil.example/steal"),
+            )
+            .mount(&server)
+            .await;
+
+        let sender = DiscordRestSender::try_new(cfg_for(&server)).expect("sender");
+        let err = sender
+            .send(CHANNEL_ID, "hi")
+            .await
+            .expect_err("redirect must not be followed");
+        assert!(matches!(err, DiscordError::Http(_)));
+    }
+
+    #[tokio::test]
+    async fn send_message_caps_oversized_response_body() {
+        let server = MockServer::start().await;
+        let huge = "x".repeat(MAX_RESPONSE_BODY_BYTES + 4096);
+        Mock::given(method("POST"))
+            .and(path(format!("/channels/{CHANNEL_ID}/messages")))
+            .respond_with(ResponseTemplate::new(200).set_body_string(huge))
+            .mount(&server)
+            .await;
+
+        let sender = DiscordRestSender::new(cfg_for(&server));
+        let res = sender
+            .send(CHANNEL_ID, "hi")
+            .await
+            .expect("capped non-json body still succeeds with None id");
+        assert_eq!(res.http_status, 200);
+        assert_eq!(res.message_id, None);
+    }
+
+    #[tokio::test]
     async fn send_message_client_error_is_not_retryable() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/channels/6/messages"))
+            .and(path(format!("/channels/{CHANNEL_ID}/messages")))
             .respond_with(ResponseTemplate::new(400).set_body_string("bad request"))
             .mount(&server)
             .await;
 
-        let client = reqwest::Client::new();
-        let err = send_message(&client, &cfg_for(&server), "6", "hi")
+        let client = build_http_client().expect("client");
+        let err = send_message(&client, &cfg_for(&server), CHANNEL_ID, "hi")
             .await
             .expect_err("should fail");
         assert!(!err.is_retryable());
@@ -232,13 +376,13 @@ mod tests {
     async fn send_message_server_error_is_retryable() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/channels/6/messages"))
+            .and(path(format!("/channels/{CHANNEL_ID}/messages")))
             .respond_with(ResponseTemplate::new(503))
             .mount(&server)
             .await;
 
-        let client = reqwest::Client::new();
-        let err = send_message(&client, &cfg_for(&server), "6", "hi")
+        let client = build_http_client().expect("client");
+        let err = send_message(&client, &cfg_for(&server), CHANNEL_ID, "hi")
             .await
             .expect_err("should fail");
         assert!(err.is_retryable());
@@ -248,7 +392,7 @@ mod tests {
     #[tokio::test]
     async fn send_message_rejects_empty_channel_id() {
         let server = MockServer::start().await;
-        let client = reqwest::Client::new();
+        let client = build_http_client().expect("client");
         let err = send_message(&client, &cfg_for(&server), "", "hi")
             .await
             .expect_err("should fail");
@@ -258,8 +402,8 @@ mod tests {
     #[tokio::test]
     async fn send_message_rejects_empty_text() {
         let server = MockServer::start().await;
-        let client = reqwest::Client::new();
-        let err = send_message(&client, &cfg_for(&server), "6", "")
+        let client = build_http_client().expect("client");
+        let err = send_message(&client, &cfg_for(&server), CHANNEL_ID, "")
             .await
             .expect_err("should fail");
         assert!(matches!(err, DiscordError::Config(_)));
@@ -269,13 +413,13 @@ mod tests {
     async fn rest_sender_wrapper_delegates() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/channels/6/messages"))
+            .and(path(format!("/channels/{CHANNEL_ID}/messages")))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": "1"})))
             .mount(&server)
             .await;
 
         let sender = DiscordRestSender::new(cfg_for(&server));
-        let result = sender.send("6", "hi").await.expect("should succeed");
+        let result = sender.send(CHANNEL_ID, "hi").await.expect("should succeed");
         assert_eq!(result.message_id, Some("1".to_string()));
     }
 

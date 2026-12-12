@@ -1,3 +1,6 @@
+// Copyright 2026 Penguin Tech Inc
+// SPDX-License-Identifier: MPL-2.0
+
 //! Error type for the Discord connector (Gateway client + REST sender).
 
 use crate::gateway::CloseCodeClass;

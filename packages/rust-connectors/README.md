@@ -15,9 +15,9 @@ Valkey or Postgres — see
 |---|---|---|
 | `penguin-connector-twitch` | Implemented | IRC chat receive/send, EventSub webhook signature verification + challenge handling |
 | `penguin-connector-discord` | Implemented | Gateway client (identify/heartbeat/dispatch parsing), REST message send |
-| `penguin-connector-slack` | Scaffolded | Socket Mode client, `chat.postMessage` — see crate docs for the deferred surface |
-| `penguin-connector-youtube` | Scaffolded | Live-chat poll, `liveChatMessages.insert` — see crate docs for the deferred surface |
-| `penguin-connector-kick` | Scaffolded | Pusher chat client, webhook verification, REST send — see crate docs for the deferred surface |
+| `penguin-connector-slack` | Implemented | Socket Mode client (`apps.connections.open` + WS + `ack`), `chat.postMessage` REST send |
+| `penguin-connector-youtube` | Implemented | Live-chat poller (`liveChat/messages` with `pageToken` + backoff), `liveChatMessages.insert` REST send |
+| `penguin-connector-kick` | Implemented | Pusher chat WS client (`chatrooms.{id}.v2`), fail-closed webhook verification (RSA-SHA256 + HMAC-SHA256), REST send |
 
 ## What these crates are not
 

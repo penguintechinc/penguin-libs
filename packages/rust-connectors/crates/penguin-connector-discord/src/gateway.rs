@@ -1,3 +1,6 @@
+// Copyright 2026 Penguin Tech Inc
+// SPDX-License-Identifier: MPL-2.0
+
 //! Discord Gateway v10 client: `HELLO`/`IDENTIFY`/heartbeat handshake,
 //! `MESSAGE_CREATE` dispatch parsing.
 //!
@@ -20,11 +23,76 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::error::DiscordError;
+
+/// Default timeout for TCP + TLS + WebSocket upgrade when connecting to the gateway.
+pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Default timeout for reading the initial `HELLO` frame and writing `IDENTIFY`/`RESUME`.
+pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Maximum inbound WebSocket message/frame size accepted from the Discord gateway (4 MiB).
+pub const MAX_GATEWAY_FRAME_BYTES: usize = 4 * 1024 * 1024;
+
+/// Minimum allowed `heartbeat_interval` (milliseconds). Values below this are clamped up.
+pub const MIN_HEARTBEAT_INTERVAL_MS: u64 = 1_000;
+
+/// Maximum allowed `heartbeat_interval` (milliseconds). Values above this are clamped down.
+pub const MAX_HEARTBEAT_INTERVAL_MS: u64 = 300_000;
+
+/// Validate a Discord `resume_gateway_url` before opening a WebSocket connection:
+/// - must parse as a URL with `wss` scheme only;
+/// - must not contain userinfo (`user:pass@`);
+/// - must use a domain host (never an IPv4/IPv6 literal, blocking private/loopback IPs);
+/// - hostname must be `gateway.discord.gg` or a valid `*.discord.gg` subdomain.
+pub fn validate_resume_gateway_url(raw: &str) -> Result<url::Url, DiscordError> {
+    let parsed = url::Url::parse(raw)
+        .map_err(|e| DiscordError::Config(format!("invalid resume_gateway_url: {e}")))?;
+    if parsed.scheme() != "wss" {
+        return Err(DiscordError::Config(format!(
+            "resume_gateway_url must use wss:// scheme, got {}",
+            parsed.scheme()
+        )));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(DiscordError::Config(
+            "resume_gateway_url must not contain userinfo".into(),
+        ));
+    }
+    let host = match parsed.host() {
+        Some(url::Host::Domain(domain)) => domain.to_ascii_lowercase(),
+        Some(url::Host::Ipv4(_) | url::Host::Ipv6(_)) | None => {
+            return Err(DiscordError::Config(
+                "resume_gateway_url must use a discord.gg domain, not an IP literal".into(),
+            ));
+        }
+    };
+    let allowed = host == "gateway.discord.gg"
+        || host
+            .strip_suffix(".discord.gg")
+            .is_some_and(|prefix| {
+                !prefix.is_empty()
+                    && !prefix.starts_with('.')
+                    && !prefix.ends_with('.')
+                    && !prefix.contains("..")
+            });
+    if !allowed {
+        return Err(DiscordError::Config(format!(
+            "resume_gateway_url host '{host}' is not an allowed discord.gg gateway"
+        )));
+    }
+    Ok(parsed)
+}
+
+fn gateway_ws_config() -> WebSocketConfig {
+    WebSocketConfig::default()
+        .max_message_size(Some(MAX_GATEWAY_FRAME_BYTES))
+        .max_frame_size(Some(MAX_GATEWAY_FRAME_BYTES))
+}
 
 /// Dispatch — the gateway is telling us about an event (`t` names it).
 pub const OP_DISPATCH: u8 = 0;
@@ -195,13 +263,24 @@ pub fn build_heartbeat(seq: Option<u64>) -> GatewayPayload {
 }
 
 /// Extract `heartbeat_interval` (milliseconds) from a `HELLO` payload's `d`.
+///
+/// Rejects `0` as invalid and clamps non-zero values to
+/// `[MIN_HEARTBEAT_INTERVAL_MS, MAX_HEARTBEAT_INTERVAL_MS]` (`1_000..=300_000` ms)
+/// so a misbehaving peer cannot force tight-loop heartbeating or disable
+/// liveness detection.
 pub fn parse_hello(payload: &GatewayPayload) -> Result<Duration, DiscordError> {
     let millis = payload
         .d
         .get("heartbeat_interval")
         .and_then(serde_json::Value::as_u64)
         .ok_or_else(|| DiscordError::Decode("HELLO payload missing heartbeat_interval".into()))?;
-    Ok(Duration::from_millis(millis))
+    if millis == 0 {
+        return Err(DiscordError::Decode(
+            "HELLO payload has zero heartbeat_interval".into(),
+        ));
+    }
+    let clamped = millis.clamp(MIN_HEARTBEAT_INTERVAL_MS, MAX_HEARTBEAT_INTERVAL_MS);
+    Ok(Duration::from_millis(clamped))
 }
 
 /// Extract the connecting bot's own user id from a `READY` dispatch's `d`.
@@ -312,6 +391,9 @@ pub struct GatewaySessionInfo {
     /// The per-session resume URL Discord's `READY` provides — `RESUME`
     /// must reconnect to this URL, not the original gateway URL.
     pub resume_gateway_url: String,
+    /// The bot's own user id from `READY`, preserved across `RESUME` so
+    /// self-authored messages remain filtered without waiting for a new `READY`.
+    pub self_user_id: Option<String>,
 }
 
 /// Gateway connection configuration.
@@ -360,6 +442,7 @@ impl GatewayConfig {
 pub struct GatewaySession<S> {
     ws: WebSocketStream<S>,
     heartbeat_interval: Duration,
+    heartbeat_timer: tokio::time::Interval,
     seq: Option<u64>,
     self_user_id: Option<String>,
     /// `true` from the moment a heartbeat is sent until its `HEARTBEAT_ACK`
@@ -403,9 +486,9 @@ where
         mut ws: WebSocketStream<S>,
         cfg: &GatewayConfig,
     ) -> Result<Self, DiscordError> {
-        let frame = ws
-            .next()
+        let frame = tokio::time::timeout(DEFAULT_HANDSHAKE_TIMEOUT, ws.next())
             .await
+            .map_err(|_| DiscordError::Transport("timed out waiting for HELLO".into()))?
             .ok_or(DiscordError::ClosedDuringHandshake)?
             .map_err(|e| DiscordError::Transport(e.to_string()))?;
         let text = match frame {
@@ -433,13 +516,21 @@ where
         );
         let identify_text =
             serde_json::to_string(&identify).map_err(|e| DiscordError::Decode(e.to_string()))?;
-        ws.send(Message::text(identify_text))
+        tokio::time::timeout(DEFAULT_HANDSHAKE_TIMEOUT, ws.send(Message::text(identify_text)))
             .await
+            .map_err(|_| DiscordError::Transport("timed out sending IDENTIFY".into()))?
             .map_err(|e| DiscordError::Transport(e.to_string()))?;
+
+        let mut heartbeat_timer = tokio::time::interval_at(
+            tokio::time::Instant::now() + heartbeat_interval,
+            heartbeat_interval,
+        );
+        heartbeat_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
         Ok(Self {
             ws,
             heartbeat_interval,
+            heartbeat_timer,
             seq: None,
             self_user_id: None,
             awaiting_ack: false,
@@ -457,10 +548,10 @@ where
     ///
     /// A successful resume does not raise `READY` again — Discord replays
     /// missed dispatches followed by a `RESUMED` dispatch instead — so
-    /// `session_id`/`resume_gateway_url` are carried straight from `session`
-    /// rather than re-parsed from a frame. If the session turns out not to
-    /// be resumable after all, the gateway sends `INVALID_SESSION` (opcode
-    /// 9) like any other dispatch frame, surfaced from
+    /// `session_id`/`resume_gateway_url`/`self_user_id` are carried straight
+    /// from `session` rather than re-parsed from a frame. If the session turns
+    /// out not to be resumable after all, the gateway sends `INVALID_SESSION`
+    /// (opcode 9) like any other dispatch frame, surfaced from
     /// [`GatewaySession::next_chat_message`] as
     /// [`DiscordError::SessionInvalidated`] exactly as it would be after a
     /// fresh `IDENTIFY`.
@@ -469,9 +560,9 @@ where
         token: &str,
         session: &GatewaySessionInfo,
     ) -> Result<Self, DiscordError> {
-        let frame = ws
-            .next()
+        let frame = tokio::time::timeout(DEFAULT_HANDSHAKE_TIMEOUT, ws.next())
             .await
+            .map_err(|_| DiscordError::Transport("timed out waiting for HELLO".into()))?
             .ok_or(DiscordError::ClosedDuringHandshake)?
             .map_err(|e| DiscordError::Transport(e.to_string()))?;
         let text = match frame {
@@ -496,26 +587,34 @@ where
         );
         let resume_text =
             serde_json::to_string(&resume).map_err(|e| DiscordError::Decode(e.to_string()))?;
-        ws.send(Message::text(resume_text))
+        tokio::time::timeout(DEFAULT_HANDSHAKE_TIMEOUT, ws.send(Message::text(resume_text)))
             .await
+            .map_err(|_| DiscordError::Transport("timed out sending RESUME".into()))?
             .map_err(|e| DiscordError::Transport(e.to_string()))?;
+
+        let mut heartbeat_timer = tokio::time::interval_at(
+            tokio::time::Instant::now() + heartbeat_interval,
+            heartbeat_interval,
+        );
+        heartbeat_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
         Ok(Self {
             ws,
             heartbeat_interval,
+            heartbeat_timer,
             seq: session.seq,
-            self_user_id: None,
+            self_user_id: session.self_user_id.clone(),
             awaiting_ack: false,
             session_id: Some(session.session_id.clone()),
             resume_gateway_url: Some(session.resume_gateway_url.clone()),
         })
     }
 
-    /// A snapshot of this session's `session_id`/`seq`/`resume_gateway_url`
-    /// for a caller to persist and later hand back to [`resume`]/
-    /// [`GatewaySession::resume_handshake`] — `None` until a `READY` (fresh
-    /// `IDENTIFY`) or `resume_handshake` call has populated both the
-    /// session id and resume URL.
+    /// A snapshot of this session's `session_id`/`seq`/`resume_gateway_url`/
+    /// `self_user_id` for a caller to persist and later hand back to
+    /// [`resume`]/[`GatewaySession::resume_handshake`] — `None` until a
+    /// `READY` (fresh `IDENTIFY`) or `resume_handshake` call has populated
+    /// both the session id and resume URL.
     #[must_use]
     pub fn session_info(&self) -> Option<GatewaySessionInfo> {
         let session_id = self.session_id.clone()?;
@@ -524,22 +623,21 @@ where
             session_id,
             seq: self.seq,
             resume_gateway_url,
+            self_user_id: self.self_user_id.clone(),
         })
     }
 
     /// Read gateway frames until the next `MESSAGE_CREATE` (yielded), the
     /// connection closes (`Ok(None)`), or a fatal protocol error occurs.
     /// Transparently answers server-requested heartbeats and sends its own
-    /// on the negotiated interval; tracks `READY`'s self user id for the
+    /// on the negotiated interval using a persistent timer so active traffic
+    /// never starves heartbeats; tracks `READY`'s self user id for the
     /// self-message filter.
     pub async fn next_chat_message(&mut self) -> Result<Option<ChatMessage>, DiscordError> {
         loop {
-            let next = tokio::time::timeout(self.heartbeat_interval, self.ws.next()).await;
-            let frame = match next {
-                Ok(Some(Ok(frame))) => frame,
-                Ok(Some(Err(e))) => return Err(DiscordError::Transport(e.to_string())),
-                Ok(None) => return Ok(None),
-                Err(_elapsed) => {
+            let frame = tokio::select! {
+                biased;
+                _ = self.heartbeat_timer.tick() => {
                     // The interval elapsed with no ack for the heartbeat we
                     // already sent — a zombied connection would otherwise
                     // heartbeat forever without ever reconnecting (no
@@ -549,6 +647,13 @@ where
                     }
                     self.send_heartbeat().await?;
                     continue;
+                }
+                maybe_frame = self.ws.next() => {
+                    match maybe_frame {
+                        Some(Ok(frame)) => frame,
+                        Some(Err(e)) => return Err(DiscordError::Transport(e.to_string())),
+                        None => return Ok(None),
+                    }
                 }
             };
 
@@ -738,9 +843,17 @@ where
 pub async fn connect(
     cfg: &GatewayConfig,
 ) -> Result<GatewaySession<MaybeTlsStream<tokio::net::TcpStream>>, DiscordError> {
-    let (ws, _response) = tokio_tungstenite::connect_async(cfg.gateway_url.as_str())
-        .await
-        .map_err(|e| DiscordError::Transport(e.to_string()))?;
+    let (ws, _response) = tokio::time::timeout(
+        DEFAULT_CONNECT_TIMEOUT,
+        tokio_tungstenite::connect_async_with_config(
+            cfg.gateway_url.as_str(),
+            Some(gateway_ws_config()),
+            false,
+        ),
+    )
+    .await
+    .map_err(|_| DiscordError::Transport("timed out connecting to discord gateway".into()))?
+    .map_err(|e| DiscordError::Transport(e.to_string()))?;
     GatewaySession::handshake(ws, cfg).await
 }
 
@@ -759,14 +872,27 @@ fn ensure_gateway_query_params(url: &str) -> String {
 /// Connect to `session.resume_gateway_url` over TLS and complete the
 /// `HELLO`/`RESUME` handshake — reconnects a prior session (exempt from
 /// Discord's `IDENTIFY` rate limit) instead of a fresh `IDENTIFY`.
+///
+/// Validates `session.resume_gateway_url` against Discord's `wss://` gateway
+/// allowlist (`gateway.discord.gg` / `*.discord.gg`, no userinfo/IP literals)
+/// before opening any socket.
 pub async fn resume(
     cfg: &GatewayConfig,
     session: &GatewaySessionInfo,
 ) -> Result<GatewaySession<MaybeTlsStream<tokio::net::TcpStream>>, DiscordError> {
+    validate_resume_gateway_url(&session.resume_gateway_url)?;
     let url = ensure_gateway_query_params(&session.resume_gateway_url);
-    let (ws, _response) = tokio_tungstenite::connect_async(url.as_str())
-        .await
-        .map_err(|e| DiscordError::Transport(e.to_string()))?;
+    let (ws, _response) = tokio::time::timeout(
+        DEFAULT_CONNECT_TIMEOUT,
+        tokio_tungstenite::connect_async_with_config(
+            url.as_str(),
+            Some(gateway_ws_config()),
+            false,
+        ),
+    )
+    .await
+    .map_err(|_| DiscordError::Transport("timed out connecting to resume gateway".into()))?
+    .map_err(|e| DiscordError::Transport(e.to_string()))?;
     GatewaySession::resume_handshake(ws, &cfg.token, session).await
 }
 
@@ -838,6 +964,63 @@ mod tests {
     fn parse_hello_missing_interval_errors() {
         let payload = parse_payload(r#"{"op":10,"d":{}}"#).expect("decode");
         assert!(parse_hello(&payload).is_err());
+    }
+
+    #[test]
+    fn parse_hello_rejects_zero_and_clamps_bounds() {
+        let zero = parse_payload(r#"{"op":10,"d":{"heartbeat_interval":0}}"#).expect("decode");
+        assert!(matches!(parse_hello(&zero), Err(DiscordError::Decode(_))));
+
+        let low = parse_payload(r#"{"op":10,"d":{"heartbeat_interval":50}}"#).expect("decode");
+        assert_eq!(
+            parse_hello(&low).expect("clamped low"),
+            Duration::from_millis(MIN_HEARTBEAT_INTERVAL_MS)
+        );
+
+        let high =
+            parse_payload(r#"{"op":10,"d":{"heartbeat_interval":999_999}}"#).expect("decode");
+        assert_eq!(
+            parse_hello(&high).expect("clamped high"),
+            Duration::from_millis(MAX_HEARTBEAT_INTERVAL_MS)
+        );
+    }
+
+    #[test]
+    fn validate_resume_gateway_url_allows_discord_wss_hosts() {
+        for ok in [
+            "wss://gateway.discord.gg",
+            "wss://gateway.discord.gg/?v=10&encoding=json",
+            "wss://gateway-us-east1-b.discord.gg",
+            "wss://GATEWAY.DISCORD.GG/",
+        ] {
+            assert!(
+                validate_resume_gateway_url(ok).is_ok(),
+                "expected valid url: {ok}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_resume_gateway_url_rejects_unsafe_urls() {
+        for bad in [
+            "not a url",
+            "ws://gateway.discord.gg",
+            "https://gateway.discord.gg",
+            "wss://evil.example",
+            "wss://gateway.discord.gg.evil.example",
+            "wss://user:pass@gateway.discord.gg",
+            "wss://127.0.0.1/?v=10",
+            "wss://10.0.0.1/",
+            "wss://[::1]/",
+            "wss://.discord.gg",
+            "wss://a..b.discord.gg",
+            "wss://discord.gg",
+        ] {
+            assert!(
+                matches!(validate_resume_gateway_url(bad), Err(DiscordError::Config(_))),
+                "expected Config error for {bad:?}"
+            );
+        }
     }
 
     #[test]
@@ -1157,12 +1340,12 @@ mod tests {
         assert_eq!(msg.author_username, "bob");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn next_chat_message_sends_heartbeat_on_interval_timeout() {
-        let (mut session, mut server_ws) = handshake_over_duplex(20).await;
+        let (mut session, mut server_ws) = handshake_over_duplex(1_000).await;
 
         let recv_task = tokio::spawn(async move { session.next_chat_message().await });
-        // No frame is sent for longer than the 20ms heartbeat interval, so
+        // No frame is sent for longer than the 1000ms heartbeat interval, so
         // the client must send its own heartbeat unprompted.
         let heartbeat_frame = server_ws
             .next()
@@ -1188,9 +1371,47 @@ mod tests {
         assert_eq!(msg.author_username, "dee");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
+    async fn next_chat_message_does_not_starve_heartbeat_under_active_traffic() {
+        let (mut session, mut server_ws) = handshake_over_duplex(1_000).await;
+
+        // Send a steady stream of messages every 400ms (faster than the 1000ms
+        // heartbeat interval). With a persistent Interval, the heartbeat must
+        // still fire at 1000ms rather than resetting on each frame.
+        let server_task = tokio::spawn(async move {
+            for seq in 1..=3u64 {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                let frame = format!(
+                    r#"{{"op":0,"s":{seq},"t":"MESSAGE_CREATE","d":{{"id":"{seq}","channel_id":"2","author":{{"id":"3","username":"bob","bot":false}},"content":"m{seq}"}}}}"#
+                );
+                server_ws
+                    .send(Message::text(frame))
+                    .await
+                    .expect("send msg");
+            }
+            let hb = server_ws
+                .next()
+                .await
+                .expect("heartbeat frame")
+                .expect("ok frame");
+            let payload = parse_payload(&hb.into_text().expect("text")).expect("decode");
+            assert_eq!(payload.op, OP_HEARTBEAT);
+        });
+
+        for _ in 0..3 {
+            let msg = session
+                .next_chat_message()
+                .await
+                .expect("ok")
+                .expect("msg");
+            assert_eq!(msg.author_username, "bob");
+        }
+        server_task.await.expect("server saw heartbeat");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn next_chat_message_reconnects_when_heartbeat_ack_missing() {
-        let (mut session, mut server_ws) = handshake_over_duplex(30).await;
+        let (mut session, mut server_ws) = handshake_over_duplex(1_000).await;
 
         let recv_task = tokio::spawn(async move { session.next_chat_message().await });
 
@@ -1216,9 +1437,9 @@ mod tests {
         assert!(matches!(err, DiscordError::HeartbeatAckTimeout));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn next_chat_message_survives_when_heartbeat_ack_arrives_in_time() {
-        let (mut session, mut server_ws) = handshake_over_duplex(30).await;
+        let (mut session, mut server_ws) = handshake_over_duplex(1_000).await;
 
         let recv_task = tokio::spawn(async move { session.next_chat_message().await });
 
@@ -1500,7 +1721,8 @@ mod tests {
         GatewaySessionInfo {
             session_id: "sess-abc".to_string(),
             seq: Some(7),
-            resume_gateway_url: "wss://resume.example".to_string(),
+            resume_gateway_url: "wss://gateway-us-east1-b.discord.gg".to_string(),
+            self_user_id: Some("1000".to_string()),
         }
     }
 
@@ -1512,7 +1734,7 @@ mod tests {
         server_ws
             .send(Message::text(
                 r#"{"op":0,"s":3,"t":"READY","d":{"user":{"id":"1000","username":"bot"},
-                   "session_id":"sess-xyz","resume_gateway_url":"wss://resume.example"}}"#,
+                   "session_id":"sess-xyz","resume_gateway_url":"wss://gateway-us-east1-b.discord.gg"}}"#,
             ))
             .await
             .expect("send ready");
@@ -1535,14 +1757,16 @@ mod tests {
             Some(GatewaySessionInfo {
                 session_id: "sess-xyz".to_string(),
                 seq: Some(4),
-                resume_gateway_url: "wss://resume.example".to_string(),
+                resume_gateway_url: "wss://gateway-us-east1-b.discord.gg".to_string(),
+                self_user_id: Some("1000".to_string()),
             })
         );
     }
 
     /// Resume handshake over an in-memory duplex pipe: `HELLO` then a
     /// `RESUME` (not `IDENTIFY`) carrying the stored token/session
-    /// id/seq, then a replayed dispatch followed by `RESUMED`.
+    /// id/seq, then a replayed self-authored message (filtered!) followed by
+    /// a real message and `RESUMED`.
     #[tokio::test]
     async fn resume_handshake_sends_resume_and_receives_resumed() {
         let (client_io, server_io) = tokio::io::duplex(16384);
@@ -1575,25 +1799,34 @@ mod tests {
         assert_eq!(resume.d["seq"], 7);
 
         // A successful resume replays missed dispatches and then RESUMED --
-        // session_id/resume_gateway_url were already known pre-handshake.
+        // session_id/resume_gateway_url/self_user_id were already known pre-handshake.
         assert_eq!(
             session_conn.session_info(),
             Some(GatewaySessionInfo {
                 session_id: "sess-abc".to_string(),
                 seq: Some(7),
-                resume_gateway_url: "wss://resume.example".to_string(),
+                resume_gateway_url: "wss://gateway-us-east1-b.discord.gg".to_string(),
+                self_user_id: Some("1000".to_string()),
             })
         );
 
+        // Self-authored message must be filtered using preserved self_user_id.
         server_ws
             .send(Message::text(
-                r#"{"op":0,"s":8,"t":"MESSAGE_CREATE","d":{"id":"1","channel_id":"2",
+                r#"{"op":0,"s":8,"t":"MESSAGE_CREATE","d":{"id":"0","channel_id":"2",
+                   "author":{"id":"1000","username":"bot","bot":true},"content":"self"}}"#,
+            ))
+            .await
+            .expect("send self message_create");
+        server_ws
+            .send(Message::text(
+                r#"{"op":0,"s":9,"t":"MESSAGE_CREATE","d":{"id":"1","channel_id":"2",
                    "author":{"id":"3","username":"zed","bot":false},"content":"replayed"}}"#,
             ))
             .await
             .expect("send replayed message_create");
         server_ws
-            .send(Message::text(r#"{"op":0,"s":9,"t":"RESUMED","d":{}}"#))
+            .send(Message::text(r#"{"op":0,"s":10,"t":"RESUMED","d":{}}"#))
             .await
             .expect("send resumed");
 
@@ -1605,7 +1838,7 @@ mod tests {
         assert_eq!(msg.author_username, "zed");
         // The sequence tracks forward past the replayed dispatch even
         // though RESUMED itself hasn't been consumed yet.
-        assert_eq!(session_conn.session_info().unwrap().seq, Some(8));
+        assert_eq!(session_conn.session_info().unwrap().seq, Some(9));
     }
 
     #[tokio::test]
@@ -1616,7 +1849,7 @@ mod tests {
         let err = resume(&cfg, &session)
             .await
             .expect_err("invalid URL should fail");
-        assert!(matches!(err, DiscordError::Transport(_)));
+        assert!(matches!(err, DiscordError::Config(_)));
     }
 
     #[tokio::test]
@@ -1624,12 +1857,12 @@ mod tests {
         let cfg = GatewayConfig::new("test-token");
         let receiver = DiscordGatewayReceiver::new(cfg);
         let mut session = resumable_session();
-        session.resume_gateway_url = "not a valid url".to_string();
+        session.resume_gateway_url = "wss://evil.example".to_string();
         let err = receiver
             .resume(&session)
             .await
-            .expect_err("invalid URL should fail");
-        assert!(matches!(err, DiscordError::Transport(_)));
+            .expect_err("untrusted resume URL should fail");
+        assert!(matches!(err, DiscordError::Config(_)));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 // Copyright 2026 Penguin Tech Inc
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MPL-2.0
 
 //! Twitch connector: IRC chat receive/send and EventSub webhook signature
 //! verification.
