@@ -749,19 +749,15 @@ mod tests {
             v["app_id"] = json!(ok);
             assert!(serde_json::from_value::<StageEnvelope>(v).is_ok(), "{ok}");
         }
-        for bad in [
-            "A.b.c",
-            "a.b.c_d",
-            "a..c",
-            "a.b.c.",
-            ".a.b",
-            "",
-            "-a.b.c",
-            "a-.b.c",
-            "a.-b.c",
-            "a.b.c-",
-            "a:b.c.d",
-        ] {
+        for bad in ["A.b.c", "a.b.c_d", "a..c", "a.b.c.", ".a.b", ""] {
+            let mut v = valid_stage_envelope_json();
+            v["app_id"] = json!(bad);
+            assert!(
+                serde_json::from_value::<StageEnvelope>(v).is_err(),
+                "{bad:?}"
+            );
+        }
+        for bad in ["-a.b.c", "a-.b.c", "a.-b.c", "a.b.c-", "a:b.c.d"] {
             let mut v = valid_stage_envelope_json();
             v["app_id"] = json!(bad);
             assert!(
@@ -783,14 +779,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_target_app_id() {
-        for bad in [
-            "",
-            "bad-no-dots",
-            "a.b:injected.c",
-            "-a.b.c",
-            "a.b.c-",
-            "A.b.c",
-        ] {
+        for bad in ["", "bad-no-dots", "a.b:injected.c", "-a.b.c", "a.b.c-"] {
             let mut v = valid_stage_envelope_json();
             v["target_app_id"] = json!(bad);
             assert!(

@@ -266,7 +266,10 @@ mod tests {
     fn scope_key_builders_reject_invalid_segments() {
         let scope = Scope::new("acme", Some("main".to_string())).unwrap();
         for bad in ["", "a:b", "a\rb", "a\x07b"] {
-            assert!(scope.source_stream(bad, "src1").is_err(), "platform={bad:?}");
+            assert!(
+                scope.source_stream(bad, "src1").is_err(),
+                "bad platform={bad:?}"
+            );
             assert!(
                 scope.source_stream("twitch", bad).is_err(),
                 "source_id={bad:?}"

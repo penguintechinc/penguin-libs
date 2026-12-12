@@ -270,14 +270,12 @@ impl SpineConfig {
     /// the same guarantees.
     pub fn validate(&self) -> Result<(), SpineError> {
         let info: redis::ConnectionInfo =
-            redis::IntoConnectionInfo::into_connection_info(self.valkey_url.as_str()).map_err(
-                |e| {
-                    SpineError::Config(format!(
-                        "invalid VALKEY_URL {:?}: {e}",
-                        redact_url_credentials(&self.valkey_url)
-                    ))
-                },
-            )?;
+            redis::IntoConnectionInfo::into_connection_info(self.valkey_url.as_str()).map_err(|e| {
+                SpineError::Config(format!(
+                    "invalid VALKEY_URL {:?}: {e}",
+                    redact_url_credentials(&self.valkey_url)
+                ))
+            })?;
         if matches!(
             info.addr(),
             redis::ConnectionAddr::TcpTls { insecure: true, .. }
@@ -875,14 +873,20 @@ mod tests {
     fn redacts_embedded_url_credentials_in_debug_and_errors() {
         let secret = "embedded-url-secret-998877";
         let mut env = base_env();
-        env.insert("VALKEY_URL", "rediss://svc:embedded-url-secret-998877@valkey.example:6379");
+        env.insert(
+            "VALKEY_URL",
+            "rediss://svc:embedded-url-secret-998877@valkey.example:6379",
+        );
         let cfg = SpineConfig::from_lookup(&lookup_from(&env)).unwrap();
         let dbg = format!("{cfg:?}");
         assert!(!dbg.contains(secret), "Debug leaked URL secret: {dbg}");
         assert!(dbg.contains("<redacted>@valkey.example:6379"), "{dbg}");
 
         // Plaintext error message also redacts embedded credentials.
-        env.insert("VALKEY_URL", "redis://svc:embedded-url-secret-998877@valkey.example:6379");
+        env.insert(
+            "VALKEY_URL",
+            "redis://svc:embedded-url-secret-998877@valkey.example:6379",
+        );
         let err = SpineConfig::from_lookup(&lookup_from(&env)).unwrap_err();
         assert!(
             !err.to_string().contains(secret),

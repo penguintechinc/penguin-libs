@@ -140,9 +140,7 @@ impl KeyRing {
             if entry.is_empty() {
                 continue;
             }
-            let (kid, hexkey) = entry
-                .split_once(':')
-                .ok_or(BindingError::MalformedKeyEntry)?;
+            let (kid, hexkey) = entry.split_once(':').ok_or(BindingError::MalformedKeyEntry)?;
             if kid.is_empty() || hexkey.is_empty() {
                 return Err(BindingError::MalformedKeyEntry);
             }
@@ -495,14 +493,14 @@ mod tests {
         );
         let thirty_one = "aa".repeat(31);
         let err = KeyRing::parse(&format!("k1:{thirty_one}")).unwrap_err();
-        assert!(matches!(
+        assert_eq!(
             err,
             BindingError::KeyTooShort {
+                kid: "k1".to_string(),
                 len: 31,
-                min: 32,
-                ..
+                min: MIN_BINDING_KEY_LEN,
             }
-        ));
+        );
     }
 
     #[test]

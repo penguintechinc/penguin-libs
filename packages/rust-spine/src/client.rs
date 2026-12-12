@@ -396,7 +396,7 @@ impl SpineClient {
             pipe.query_async(&mut conn).await?;
 
         let mut delivered = Vec::new();
-        for (entry, pending) in reply.claimed.into_iter().zip(pending_replies.into_iter()) {
+        for (entry, pending) in reply.claimed.into_iter().zip(pending_replies) {
             let Some(pending_entry) = pending.ids.first() else {
                 tracing::warn!(
                     stream = %stream,
@@ -503,7 +503,7 @@ fn now_rfc3339_millis() -> String {
         "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
     );
     let now = time::OffsetDateTime::now_utc();
-    now.format(FMT).unwrap_or_else(|_| {
+    now.format(&FMT).unwrap_or_else(|_| {
         format!(
             "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
             now.year(),
