@@ -52,6 +52,20 @@ pub struct Claims {
 }
 
 impl Claims {
+    /// True if the whitespace-delimited `scope` contains exactly `scope`
+    /// as one token (no substring matching).
+    #[must_use]
+    pub fn has_scope(&self, scope: &str) -> bool {
+        !scope.is_empty() && self.scope.split_whitespace().any(|s| s == scope)
+    }
+
+    /// True if every entry in `scopes` is present as a whole token.
+    /// An empty `scopes` slice returns `true`.
+    #[must_use]
+    pub fn has_all_scopes(&self, scopes: &[&str]) -> bool {
+        scopes.iter().all(|s| self.has_scope(s))
+    }
+
     /// Builds a minimal claim set with `tenant` absent and `teams`/`roles`
     /// empty — the shape `node-agent`'s machine-to-machine tokens need.
     /// Use struct-update syntax
@@ -78,5 +92,22 @@ impl Claims {
             teams: Vec::new(),
             roles: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scope_helpers_tokenize() {
+        let c = Claims::new("s", "i", "a", 0, 1, "users:read \t users:write\nx:y");
+        assert!(c.has_scope("users:read"));
+        assert!(c.has_scope("x:y"));
+        assert!(!c.has_scope("users"));
+        assert!(!c.has_scope(""));
+        assert!(c.has_all_scopes(&["users:read", "users:write"]));
+        assert!(!c.has_all_scopes(&["users:read", "users:admin"]));
+        assert!(c.has_all_scopes(&[]));
     }
 }

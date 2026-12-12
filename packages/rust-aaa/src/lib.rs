@@ -86,4 +86,4 @@ mod verifier;
 pub use claims::Claims;
 pub use error::AaaError;
 pub use signer::Es256Signer;
-pub use verifier::Es256Verifier;
+pub use verifier::{Es256Verifier, Es256VerifierBuilder};

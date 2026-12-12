@@ -18,9 +18,15 @@ use crate::token::{Header, b64url_encode};
 /// mount mode enforcement), and the `sign(issuer, node_id, ...)`
 /// convenience wrapper stay in `node-agent` — this crate owns only the
 /// "given a private key and a claim set, produce a token" primitive.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Es256Signer {
     signing_key: SigningKey,
+}
+
+impl std::fmt::Debug for Es256Signer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Es256Signer").finish_non_exhaustive()
+    }
 }
 
 impl Es256Signer {

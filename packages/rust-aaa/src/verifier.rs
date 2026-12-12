@@ -9,7 +9,7 @@ use p521::ecdsa::signature::Verifier as _;
 use crate::claims::Claims;
 use crate::error::AaaError;
 use crate::key::{DetectedKey, detect};
-use crate::token::{Header, b64url_decode};
+use crate::token::{Header, MAX_TOKEN_BYTES, b64url_decode};
 
 /// Verifies a JWT signed with one of five accepted algorithms and returns
 /// the decoded [`Claims`]. Every other algorithm — every HMAC variant
@@ -27,6 +27,8 @@ pub struct Es256Verifier {
     key: VerifyKey,
     expected_audience: String,
     expected_issuer: String,
+    require_tenant: bool,
+    expected_typ: Option<String>,
 }
 
 /// Maximum accepted token lifetime (`exp - iat`), the platform's 24-hour
@@ -40,11 +42,23 @@ const CLOCK_SKEW_LEEWAY_SECS: i64 = 60;
 /// Builder for [`Es256Verifier`]. `audience` and `issuer` are mandatory:
 /// [`Es256VerifierBuilder::build`] fails if either is unset, so a verifier
 /// that would accept tokens minted for any service cannot be constructed.
-#[derive(Debug)]
 pub struct Es256VerifierBuilder {
     public_key_pem: Vec<u8>,
     audience: Option<String>,
     issuer: Option<String>,
+    require_tenant: bool,
+    expected_typ: Option<String>,
+}
+
+// Manual `Debug`: never print key material.
+impl std::fmt::Debug for Es256VerifierBuilder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Es256VerifierBuilder")
+            .field("audience", &self.audience)
+            .field("issuer", &self.issuer)
+            .field("require_tenant", &self.require_tenant)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The verification backend for one detected key type. `ring` covers
@@ -90,6 +104,21 @@ impl Es256VerifierBuilder {
         self
     }
 
+    /// Requires a non-empty `tenant` claim; tokens without one are rejected.
+    #[must_use]
+    pub fn require_tenant(mut self) -> Self {
+        self.require_tenant = true;
+        self
+    }
+
+    /// Requires the header `typ` (if present) to equal this value
+    /// (case-insensitive) instead of the default `JWT` / `at+jwt`.
+    #[must_use]
+    pub fn typ(mut self, typ: &str) -> Self {
+        self.expected_typ = Some(typ.to_string());
+        self
+    }
+
     /// Parses the key and produces the verifier. Fails with
     /// [`AaaError::Config`] when `audience` or `issuer` is unset or empty,
     /// and with [`AaaError::InvalidKey`] for unusable key material.
@@ -117,6 +146,8 @@ impl Es256VerifierBuilder {
             key,
             expected_audience: audience,
             expected_issuer: issuer,
+            require_tenant: self.require_tenant,
+            expected_typ: self.expected_typ,
         })
     }
 }
@@ -131,6 +162,8 @@ impl Es256Verifier {
             public_key_pem: public_key_pem.to_vec(),
             audience: None,
             issuer: None,
+            require_tenant: false,
+            expected_typ: None,
         }
     }
 
@@ -189,6 +222,9 @@ impl Es256Verifier {
     /// success. Every failure mode collapses to [`AaaError::Verification`]
     /// — see that variant's docs.
     pub fn verify(&self, token: &str) -> Result<Claims, AaaError> {
+        if token.len() > MAX_TOKEN_BYTES {
+            return Err(AaaError::Verification("token too large".to_string()));
+        }
         let mut segments = token.split('.');
         let (Some(header_b64), Some(payload_b64), Some(sig_b64), None) = (
             segments.next(),
@@ -203,8 +239,24 @@ impl Es256Verifier {
 
         let header_bytes =
             b64url_decode(header_b64).map_err(|e| AaaError::Verification(e.to_string()))?;
-        let header: Header = serde_json::from_slice(&header_bytes)
+        let header_value: serde_json::Value = serde_json::from_slice(&header_bytes)
             .map_err(|e| AaaError::Verification(e.to_string()))?;
+        if header_value.get("crit").is_some() {
+            return Err(AaaError::Verification(
+                "unsupported critical header".to_string(),
+            ));
+        }
+        let header: Header = serde_json::from_value(header_value)
+            .map_err(|e| AaaError::Verification(e.to_string()))?;
+        if let Some(typ) = &header.typ {
+            let ok = match &self.expected_typ {
+                Some(want) => typ.eq_ignore_ascii_case(want),
+                None => typ.eq_ignore_ascii_case("JWT") || typ.eq_ignore_ascii_case("at+jwt"),
+            };
+            if !ok {
+                return Err(AaaError::Verification("unexpected token type".to_string()));
+            }
+        }
         if header.alg != self.expected_alg() {
             // Fixed text: the header `alg` is untrusted and must never be echoed.
             return Err(AaaError::Verification(format!(
@@ -266,6 +318,10 @@ impl Es256Verifier {
                 "issuer mismatch: expected {:?}",
                 self.expected_issuer
             )));
+        }
+
+        if self.require_tenant && claims.tenant.as_deref().is_none_or(str::is_empty) {
+            return Err(AaaError::Verification("tenant claim required".to_string()));
         }
 
         Ok(claims)

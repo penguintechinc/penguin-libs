@@ -14,7 +14,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use der::asn1::{ObjectIdentifier, UintRef};
-use der::{Decode, Reader, SliceReader};
+use der::{Decode, Reader};
 use spki::SubjectPublicKeyInfoRef;
 
 use crate::error::AaaError;
@@ -74,10 +74,24 @@ impl<'a> Decode<'a> for RsaPublicKeyRef<'a> {
 /// since this crate must inspect the SPKI structure itself before it
 /// knows which typed decoder (if any) to hand the DER to.
 fn pem_to_der(pem: &str) -> Result<Vec<u8>, AaaError> {
-    let body: String = pem
-        .lines()
-        .filter(|line| !line.starts_with("-----"))
-        .collect();
+    const BEGIN: &str = "-----BEGIN PUBLIC KEY-----";
+    const END: &str = "-----END PUBLIC KEY-----";
+    let lines: Vec<&str> = pem.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let (Some(first), Some(last)) = (lines.first(), lines.last()) else {
+        return Err(AaaError::InvalidKey("empty PEM".to_string()));
+    };
+    if lines.len() < 3 || *first != BEGIN || *last != END {
+        return Err(AaaError::InvalidKey(
+            "expected a single '-----BEGIN PUBLIC KEY-----' PEM block".to_string(),
+        ));
+    }
+    let inner = &lines[1..lines.len() - 1];
+    if inner.iter().any(|l| l.starts_with("-----")) {
+        return Err(AaaError::InvalidKey(
+            "PEM must contain exactly one PUBLIC KEY block".to_string(),
+        ));
+    }
+    let body: String = inner.concat();
     STANDARD
         .decode(body)
         .map_err(|e| AaaError::InvalidKey(format!("invalid PEM base64: {e}")))
@@ -114,11 +128,11 @@ pub(crate) fn detect(pem: &str) -> Result<DetectedKey, AaaError> {
     } else if spki.algorithm.oid == ObjectIdentifier::new_unwrap(OID_ED25519) {
         Ok(DetectedKey::EdDsa(raw))
     } else if spki.algorithm.oid == ObjectIdentifier::new_unwrap(OID_RSA_ENCRYPTION) {
-        let mut reader = SliceReader::new(&raw)
+        // `from_der` decodes and then requires the input fully consumed
+        // (rejects trailing data, equivalent to `SliceReader::finish`).
+        let parsed = RsaPublicKeyRef::from_der(&raw)
             .map_err(|e| AaaError::InvalidKey(format!("invalid RSAPublicKey DER: {e}")))?;
-        let parsed = RsaPublicKeyRef::decode(&mut reader)
-            .map_err(|e| AaaError::InvalidKey(format!("invalid RSAPublicKey DER: {e}")))?;
-        let bits = parsed.modulus.as_bytes().len() * 8;
+        let bits = rsa_modulus_bits(parsed.modulus.as_bytes());
         if bits < RSA_MIN_MODULUS_BITS {
             return Err(AaaError::InvalidKey(format!(
                 "RSA modulus is {bits} bits; this crate requires at least \
@@ -131,5 +145,38 @@ pub(crate) fn detect(pem: &str) -> Result<DetectedKey, AaaError> {
             "unsupported public key algorithm {} (only ES256/ES384/ES512/EdDSA/RS256 accepted)",
             spki.algorithm.oid
         )))
+    }
+}
+
+/// Exact bit length of a big-endian unsigned integer (leading zero bits
+/// of the first non-zero byte excluded).
+fn rsa_modulus_bits(bytes: &[u8]) -> usize {
+    let trimmed: &[u8] = match bytes.iter().position(|b| *b != 0) {
+        Some(i) => &bytes[i..],
+        None => return 0,
+    };
+    trimmed.len() * 8 - trimmed[0].leading_zeros() as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bit_length_exact() {
+        assert_eq!(rsa_modulus_bits(&[]), 0);
+        assert_eq!(rsa_modulus_bits(&[0, 0]), 0);
+        assert_eq!(rsa_modulus_bits(&[0x80, 0]), 16);
+        assert_eq!(rsa_modulus_bits(&[0x01, 0]), 9);
+        assert_eq!(rsa_modulus_bits(&[0, 0x7f]), 7);
+    }
+
+    #[test]
+    fn pem_rejects_wrong_armor_and_multiple_blocks() {
+        assert!(pem_to_der("").is_err());
+        assert!(pem_to_der("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----").is_err());
+        let two = "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----";
+        assert!(pem_to_der(two).is_err());
+        assert!(pem_to_der("-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----").is_ok());
     }
 }

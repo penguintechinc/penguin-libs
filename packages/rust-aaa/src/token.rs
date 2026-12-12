@@ -14,15 +14,20 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Header {
     pub(crate) alg: String,
-    pub(crate) typ: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) typ: Option<String>,
 }
+
+/// Maximum accepted raw token size in bytes, checked before any base64
+/// decoding so hostile oversized input is never allocated/decoded.
+pub(crate) const MAX_TOKEN_BYTES: usize = 16 * 1024;
 
 impl Header {
     /// The fixed header this crate always signs with.
     pub(crate) fn es256() -> Self {
         Self {
             alg: "ES256".to_string(),
-            typ: "JWT".to_string(),
+            typ: Some("JWT".to_string()),
         }
     }
 }

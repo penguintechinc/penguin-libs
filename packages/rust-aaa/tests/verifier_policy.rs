@@ -294,3 +294,78 @@ fn missing_iat_is_rejected() {
     let token = sign_raw(&private_pem, r#"{"alg":"ES256","typ":"JWT"}"#, &payload);
     assert!(pinned(&public_pem).verify(&token).is_err());
 }
+
+fn raw_payload(t: i64, extra: &str) -> String {
+    format!(
+        r#"{{"sub":"u","iss":"{ISS}","aud":"{AUD}","iat":{t},"exp":{},"scope":"x"{extra}}}"#,
+        t + 3600
+    )
+}
+
+#[test]
+fn crit_header_is_rejected() {
+    let (private_pem, public_pem) = keypair();
+    let token = sign_raw(
+        &private_pem,
+        r#"{"alg":"ES256","typ":"JWT","crit":["exp"]}"#,
+        &raw_payload(now(), ""),
+    );
+    assert!(pinned(&public_pem).verify(&token).is_err());
+}
+
+#[test]
+fn typ_policy() {
+    let (private_pem, public_pem) = keypair();
+    let p = raw_payload(now(), "");
+    for ok in [r#"{"alg":"ES256","typ":"JWT"}"#, r#"{"alg":"ES256","typ":"at+jwt"}"#, r#"{"alg":"ES256"}"#] {
+        let token = sign_raw(&private_pem, ok, &p);
+        assert!(pinned(&public_pem).verify(&token).is_ok(), "{ok}");
+    }
+    let bad = sign_raw(&private_pem, r#"{"alg":"ES256","typ":"evil"}"#, &p);
+    assert!(pinned(&public_pem).verify(&bad).is_err());
+}
+
+#[test]
+fn oversized_token_is_rejected() {
+    let (_, public_pem) = keypair();
+    let huge = "a".repeat(16 * 1024 + 1);
+    let err = pinned(&public_pem).verify(&huge).expect_err("oversized");
+    assert!(err.to_string().contains("too large"), "got {err:?}");
+}
+
+#[test]
+fn require_tenant_option() {
+    let t = now();
+    let (token, public_pem) = sign(&claims(t, t + 3600));
+    let strict = Es256Verifier::builder(public_pem.as_bytes())
+        .audience(AUD)
+        .issuer(ISS)
+        .require_tenant()
+        .build()
+        .expect("builds");
+    assert!(strict.verify(&token).is_err());
+    assert!(pinned(&public_pem).verify(&token).is_ok());
+    let with = Claims {
+        tenant: Some("acme".to_string()),
+        ..claims(t, t + 3600)
+    };
+    let (private_pem, public_pem2) = keypair();
+    let signer = Es256Signer::from_ec_pem(private_pem.as_bytes()).expect("signer");
+    let token2 = signer.sign(&with).expect("sign");
+    let strict2 = Es256Verifier::builder(public_pem2.as_bytes())
+        .audience(AUD)
+        .issuer(ISS)
+        .require_tenant()
+        .build()
+        .expect("builds");
+    assert!(strict2.verify(&token2).is_ok());
+}
+
+#[test]
+fn debug_output_is_redacted() {
+    let (private_pem, public_pem) = keypair();
+    let signer = Es256Signer::from_ec_pem(private_pem.as_bytes()).expect("signer");
+    assert!(!format!("{signer:?}").contains("signing_key"));
+    let b = Es256Verifier::builder(public_pem.as_bytes());
+    assert!(!format!("{b:?}").contains("public_key_pem"));
+}
