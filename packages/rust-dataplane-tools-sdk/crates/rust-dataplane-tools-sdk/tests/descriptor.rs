@@ -258,15 +258,7 @@ fn rejects_non_object_or_oversized_schemas_and_canonicalizes() {
 
     let huge = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_PAYLOAD_BYTES));
     assert!(matches!(
-        ToolDescriptor::new(
-            "echo",
-            "1.0.0",
-            "d",
-            huge,
-            "{}".into(),
-            Effect::Read,
-            &[],
-        ),
+        ToolDescriptor::new("echo", "1.0.0", "d", huge, "{}".into(), Effect::Read, &[]),
         Err(DescriptorError::InvalidSchema("input"))
     ));
 

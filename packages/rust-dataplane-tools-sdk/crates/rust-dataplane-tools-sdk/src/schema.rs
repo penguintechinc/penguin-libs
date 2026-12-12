@@ -62,7 +62,8 @@ fn write_canonical(value: &Value, depth: usize, out: &mut String) -> Result<(), 
 }
 
 fn push_json_string(s: &str, out: &mut String) -> Result<(), DescriptorError> {
-    let encoded = serde_json::to_string(s).map_err(|e| DescriptorError::Serialization(e.to_string()))?;
+    let encoded =
+        serde_json::to_string(s).map_err(|e| DescriptorError::Serialization(e.to_string()))?;
     out.push_str(&encoded);
     Ok(())
 }

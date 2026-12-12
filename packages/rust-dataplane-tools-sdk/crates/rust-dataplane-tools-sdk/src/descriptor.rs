@@ -169,7 +169,8 @@ fn validate_and_canonicalize_schema(
     if !value.is_object() {
         return Err(DescriptorError::InvalidSchema(which));
     }
-    let canonical = crate::canonical_json(&value).map_err(|_| DescriptorError::InvalidSchema(which))?;
+    let canonical =
+        crate::canonical_json(&value).map_err(|_| DescriptorError::InvalidSchema(which))?;
     if canonical.len() > crate::MAX_PAYLOAD_BYTES {
         return Err(DescriptorError::InvalidSchema(which));
     }
