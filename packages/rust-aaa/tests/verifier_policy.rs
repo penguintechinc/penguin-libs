@@ -317,9 +317,14 @@ fn crit_header_is_rejected() {
 fn typ_policy() {
     let (private_pem, public_pem) = keypair();
     let p = raw_payload(now(), "");
-    for ok in [r#"{"alg":"ES256","typ":"JWT"}"#, r#"{"alg":"ES256","typ":"at+jwt"}"#, r#"{"alg":"ES256"}"#] {
-        let token = sign_raw(&private_pem, ok, &p);
-        assert!(pinned(&public_pem).verify(&token).is_ok(), "{ok}");
+    let accepted = [
+        r#"{"alg":"ES256","typ":"JWT"}"#,
+        r#"{"alg":"ES256","typ":"at+jwt"}"#,
+        r#"{"alg":"ES256"}"#,
+    ];
+    for header in accepted {
+        let token = sign_raw(&private_pem, header, &p);
+        assert!(pinned(&public_pem).verify(&token).is_ok(), "{header}");
     }
     let bad = sign_raw(&private_pem, r#"{"alg":"ES256","typ":"evil"}"#, &p);
     assert!(pinned(&public_pem).verify(&bad).is_err());

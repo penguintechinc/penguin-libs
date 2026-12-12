@@ -76,7 +76,11 @@ impl<'a> Decode<'a> for RsaPublicKeyRef<'a> {
 fn pem_to_der(pem: &str) -> Result<Vec<u8>, AaaError> {
     const BEGIN: &str = "-----BEGIN PUBLIC KEY-----";
     const END: &str = "-----END PUBLIC KEY-----";
-    let lines: Vec<&str> = pem.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<&str> = pem
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     let (Some(first), Some(last)) = (lines.first(), lines.last()) else {
         return Err(AaaError::InvalidKey("empty PEM".to_string()));
     };
@@ -173,10 +177,14 @@ mod tests {
 
     #[test]
     fn pem_rejects_wrong_armor_and_multiple_blocks() {
+        const BEGIN: &str = "-----BEGIN PUBLIC KEY-----";
+        const END: &str = "-----END PUBLIC KEY-----";
+        let one = format!("{BEGIN}\nAAAA\n{END}");
+        let two = format!("{one}\n{one}");
+        let cert = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----";
         assert!(pem_to_der("").is_err());
-        assert!(pem_to_der("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----").is_err());
-        let two = "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----";
-        assert!(pem_to_der(two).is_err());
-        assert!(pem_to_der("-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----").is_ok());
+        assert!(pem_to_der(cert).is_err());
+        assert!(pem_to_der(&two).is_err());
+        assert!(pem_to_der(&one).is_ok());
     }
 }
