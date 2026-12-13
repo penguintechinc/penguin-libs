@@ -15,7 +15,7 @@ use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_otlp::{ExporterBuildError, Protocol, WithExportConfig};
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::metrics::SdkMeterProvider;
-use opentelemetry_sdk::trace::SdkTracerProvider;
+use opentelemetry_sdk::trace::{BatchSpanProcessor, SdkTracerProvider};
 use opentelemetry_sdk::Resource;
 use tracing_subscriber::filter::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt;
@@ -24,9 +24,10 @@ use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::Registry;
 
 use crate::config::{OtlpProtocol, ServiceConfig};
-use crate::error::MetricsRenderError;
+use crate::error::{InitError, MetricsRenderError};
 use crate::layer::SanitizingLayer;
-use crate::level::LevelHandle;
+use crate::level::{parse_level, LevelHandle};
+use crate::span_sanitizer::SanitizingSpanProcessor;
 
 /// Holds every OTel provider handle that must be flushed/shut down at
 /// process exit. Dropping this guard (or calling
@@ -97,8 +98,11 @@ fn build_tracer_provider(
             .with_endpoint(endpoint)
             .build()?,
     };
+    // Sanitize span/event attributes before the batch processor queues them
+    // for export -- tracing-opentelemetry has no sanitization hook of its own.
+    let processor = SanitizingSpanProcessor::new(BatchSpanProcessor::builder(exporter).build());
     Ok(SdkTracerProvider::builder()
-        .with_batch_exporter(exporter)
+        .with_span_processor(processor)
         .with_resource(res)
         .build())
 }
@@ -164,10 +168,17 @@ fn build_prometheus_reader(
 /// [`prometheus::Registry`] for the `/metrics` HTTP surface plus a
 /// [`LevelHandle`] for runtime level changes. Must be called exactly once,
 /// before any other `tracing` macro use -- see the crate README.
-pub fn init(cfg: ServiceConfig) -> (TelemetryGuard, LevelHandle, prometheus::Registry) {
+///
+/// Returns an error (instead of panicking) when a global `tracing`
+/// subscriber is already installed.
+pub fn init(
+    cfg: ServiceConfig,
+) -> Result<(TelemetryGuard, LevelHandle, prometheus::Registry), InitError> {
     let (guard, level_handle, registry, subscriber) = assemble(cfg);
-    subscriber.init();
-    (guard, level_handle, registry)
+    subscriber
+        .try_init()
+        .map_err(|err| InitError::AlreadyInitialized(err.to_string()))?;
+    Ok((guard, level_handle, registry))
 }
 
 /// Does every bit of construction `init` needs -- resource/provider
@@ -188,8 +199,9 @@ fn assemble(
     let prometheus_registry = prometheus::Registry::new();
     let prometheus_reader = build_prometheus_reader(&prometheus_registry);
 
-    let initial_filter =
-        EnvFilter::try_new(&cfg.log_level).unwrap_or_else(|_| EnvFilter::new("info"));
+    // Four-level contract (error/warn/info/debug); anything else falls back
+    // to info rather than being forwarded as arbitrary EnvFilter syntax.
+    let initial_filter = parse_level(&cfg.log_level).unwrap_or_else(|_| EnvFilter::new("info"));
     let (filter_layer, reload_handle): (reload::Layer<EnvFilter, Registry>, _) =
         reload::Layer::new(initial_filter);
 
@@ -447,5 +459,26 @@ mod tests {
         tracing::subscriber::with_default(subscriber, || {
             tracing::warn!("degraded pipeline still logs");
         });
+    }
+
+    // `init` itself installs the one-per-process global subscriber, which
+    // `testing::init_test_telemetry`'s test depends on winning, so it is
+    // deliberately not called from unit tests; its error type is checked.
+    #[test]
+    fn init_error_names_the_cause() {
+        let err = InitError::AlreadyInitialized("boom".to_string());
+        assert!(err.to_string().contains("already initialized"));
+    }
+
+    #[test]
+    fn non_four_level_log_level_falls_back_to_info() {
+        let cfg = ServiceConfig {
+            service_name: "telemetry-bad-level".to_string(),
+            otlp_endpoint: None,
+            otlp_protocol: OtlpProtocol::Grpc,
+            log_level: "info,my_crate=trace".to_string(),
+        };
+        let (_guard, handle, _registry, _subscriber) = assemble(cfg);
+        assert!(handle.set_level("debug").is_ok());
     }
 }

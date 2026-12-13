@@ -40,6 +40,14 @@ pub const SENSITIVE_KEYS: &[&str] = &[
     "sessionid",
     "cookie",
     "authorization",
+    "private_key",
+    "jwt",
+    "bearer",
+    "client_secret",
+    "signing_key",
+    "dsn",
+    "connection_string",
+    "x-api-key",
 ];
 
 /// The literal redaction value used for sensitive keys, matching the Python
@@ -51,17 +59,38 @@ pub const REDACTED: &str = "[REDACTED]";
 /// Python implementation's `"[REDACTED_EMAIL]"` exactly.
 pub const REDACTED_EMAIL: &str = "[REDACTED_EMAIL]";
 
-/// Anchored at the start of the string (`^`), mirroring Python's
-/// `re.Pattern.match`, which only requires the pattern to match starting at
-/// position 0 -- not the whole string. `regex`'s `^` without the multi-line
-/// flag is `\A`-equivalent, so this reproduces that semantics exactly.
+/// Email-shaped substrings anywhere in a value (unanchored -- an address
+/// embedded in a longer message must not survive). Group 1 is the domain.
 ///
-/// Invariant: this pattern is a fixed string literal verified valid by this
-/// module's own test suite (`email_regex_compiles`); a `LazyLock` panic here
-/// would mean the crate itself is broken, not a runtime/input condition.
+/// Invariant: fixed literal, verified by `email_regex_compiles`.
 static EMAIL_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
+    Regex::new(r"[a-zA-Z0-9._%+-]+@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})")
         .expect("EMAIL_REGEX pattern is a fixed literal, valid by construction")
+});
+
+/// `Bearer <token>` credentials embedded in free text.
+static BEARER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+")
+        .expect("BEARER_REGEX pattern is a fixed literal, valid by construction")
+});
+
+/// Compact-serialized JWTs (`eyJ...` header . payload . signature).
+static JWT_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*")
+        .expect("JWT_REGEX pattern is a fixed literal, valid by construction")
+});
+
+/// AWS access key IDs (long-term `AKIA` and temporary `ASIA`).
+static AWS_KEY_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
+        .expect("AWS_KEY_REGEX pattern is a fixed literal, valid by construction")
+});
+
+/// Credentials in a URL/DSN authority: `scheme://user:pass@host`. Group 1 is
+/// everything up to and including the `:` after the user.
+static DSN_CREDS_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(://[^/\s:@]+:)[^@\s/]+@")
+        .expect("DSN_CREDS_REGEX pattern is a fixed literal, valid by construction")
 });
 
 /// Returns `true` when `key_lower` (already lowercased by the caller) is or
@@ -72,40 +101,54 @@ fn is_sensitive_key(key_lower: &str) -> bool {
         .any(|sensitive| key_lower == *sensitive || key_lower.contains(sensitive))
 }
 
-/// Sanitizes a single string value: email-shaped values are replaced with
-/// `[email]@{domain}` (or `[REDACTED_EMAIL]` when the value contains more
-/// than one `@`), everything else passes through unchanged. Verbatim port
-/// of the Python `if "@" in value and EMAIL_REGEX.match(value)` branch,
-/// including its `value.split("@")` behavior on multi-`@` strings.
-fn sanitize_string(value: &str) -> Value {
-    if value.contains('@') && EMAIL_REGEX.is_match(value) {
-        let parts: Vec<&str> = value.split('@').collect();
-        if parts.len() == 2 {
-            Value::String(format!("[email]@{}", parts[1]))
-        } else {
-            Value::String(REDACTED_EMAIL.to_string())
-        }
-    } else {
-        Value::String(value.to_string())
+/// Returns `true` when `key` (any case) is or contains a sensitive key
+/// name. Public so the OTel span sanitizer applies the identical rule.
+pub fn is_sensitive(key: &str) -> bool {
+    is_sensitive_key(&key.to_lowercase())
+}
+
+/// Scrubs secrets and emails out of one free-text value: Bearer tokens,
+/// JWTs, AWS key IDs and DSN passwords become `[REDACTED]`; email addresses
+/// become `[email]@{domain}` (or the whole value becomes
+/// `[REDACTED_EMAIL]` when it contains more than one `@` and an email).
+pub fn scrub_str(value: &str) -> String {
+    let mut out = value.to_string();
+    if out.contains("://") {
+        out = DSN_CREDS_REGEX
+            .replace_all(&out, "${1}[REDACTED]@")
+            .into_owned();
     }
+    out = BEARER_REGEX
+        .replace_all(&out, "Bearer [REDACTED]")
+        .into_owned();
+    out = JWT_REGEX.replace_all(&out, REDACTED).into_owned();
+    out = AWS_KEY_REGEX.replace_all(&out, REDACTED).into_owned();
+    if out.contains('@') && EMAIL_REGEX.is_match(&out) {
+        // `]@` is an earlier redaction placeholder, not a raw address.
+        let raw_ats = out
+            .match_indices('@')
+            .filter(|(i, _)| !out[..*i].ends_with(']'))
+            .count();
+        if raw_ats > 1 {
+            return REDACTED_EMAIL.to_string();
+        }
+        out = EMAIL_REGEX.replace_all(&out, "[email]@${1}").into_owned();
+    }
+    out
+}
+
+/// Sanitizes a single string value -- see [`scrub_str`].
+fn sanitize_string(value: &str) -> Value {
+    Value::String(scrub_str(value))
 }
 
 /// Sanitizes a single JSON value, recursing into nested objects and into
-/// object items of arrays (non-object array items pass through unchanged,
-/// matching the Python implementation's list-comprehension behavior).
+/// every array element (strings, objects and nested arrays alike).
 fn sanitize_value(value: &Value) -> Value {
     match value {
         Value::String(s) => sanitize_string(s),
         Value::Object(map) => Value::Object(sanitize_object(map)),
-        Value::Array(items) => Value::Array(
-            items
-                .iter()
-                .map(|item| match item {
-                    Value::Object(map) => Value::Object(sanitize_object(map)),
-                    other => other.clone(),
-                })
-                .collect(),
-        ),
+        Value::Array(items) => Value::Array(items.iter().map(sanitize_value).collect()),
         other => other.clone(),
     }
 }
@@ -248,17 +291,19 @@ mod tests {
     }
 
     #[test]
-    fn value_not_starting_with_email_is_left_alone() {
-        // Python's re.match anchors at position 0; a value containing "@"
-        // later in the string but not starting with an email-shaped prefix
-        // must not be treated as an email.
+    fn embedded_email_is_scrubbed() {
+        // The regex is unanchored: an address embedded mid-message must
+        // not survive.
         let mut data = Map::new();
         data.insert(
             "message".to_string(),
             Value::String("ping user@example.com please".to_string()),
         );
         let sanitized = sanitize_object(&data);
-        assert_eq!(sanitized["message"], json!("ping user@example.com please"));
+        assert_eq!(
+            sanitized["message"],
+            json!("ping [email]@example.com please")
+        );
     }
 
     #[test]
@@ -312,5 +357,55 @@ mod tests {
     fn empty_object_sanitizes_to_empty_object() {
         let sanitized = sanitize_object(&Map::new());
         assert!(sanitized.is_empty());
+    }
+
+    #[test]
+    fn array_strings_and_nested_arrays_are_scrubbed() {
+        let data = json!({"list": ["a@b.co", ["c@d.org", {"token": "x"}]]})
+            .as_object()
+            .unwrap()
+            .clone();
+        let sanitized = sanitize_object(&data);
+        assert_eq!(sanitized["list"][0], json!("[email]@b.co"));
+        assert_eq!(sanitized["list"][1][0], json!("[email]@d.org"));
+        assert_eq!(sanitized["list"][1][1]["token"], json!(REDACTED));
+    }
+
+    #[rstest]
+    #[case("auth failed: Bearer abc.def-ghi123", "abc.def-ghi123")]
+    #[case("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig", "eyJhbGciOiJIUzI1NiJ9")]
+    #[case("key AKIAIOSFODNN7EXAMPLE used", "AKIAIOSFODNN7EXAMPLE")]
+    #[case("postgres://app:hunter2@db.internal:5432/x", "hunter2")]
+    fn value_secrets_are_scrubbed(#[case] input: &str, #[case] secret: &str) {
+        let out = scrub_str(input);
+        assert!(!out.contains(secret), "leaked {secret:?} in {out:?}");
+        assert!(out.contains(REDACTED), "no redaction marker in {out:?}");
+    }
+
+    #[test]
+    fn dsn_keeps_user_and_host() {
+        assert_eq!(
+            scrub_str("postgres://app:hunter2@db.internal/x"),
+            "postgres://app:[REDACTED]@db.internal/x"
+        );
+    }
+
+    #[test]
+    fn scrub_is_idempotent() {
+        let once = scrub_str("mail a@b.co via postgres://u:p@h/d with Bearer tok");
+        assert_eq!(scrub_str(&once), once);
+    }
+
+    #[rstest]
+    #[case("private_key")]
+    #[case("jwt")]
+    #[case("bearer")]
+    #[case("client_secret")]
+    #[case("signing_key")]
+    #[case("dsn")]
+    #[case("connection_string")]
+    #[case("X-Api-Key")]
+    fn new_sensitive_keys_are_redacted(#[case] key: &str) {
+        assert!(is_sensitive(key));
     }
 }

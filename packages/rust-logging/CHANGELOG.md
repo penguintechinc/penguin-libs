@@ -2,6 +2,20 @@
 
 All notable changes to `penguin-logging` are documented here.
 
+## [Unreleased]
+
+### Security
+
+- OTel span and span-event attributes are now sanitized (`SanitizingSpanProcessor`) before export.
+- Sanitizer: unanchored email scrubbing, recursive array handling, value-based scrubbing of Bearer tokens, JWTs, AWS keys and DSN credentials; more sensitive keys.
+
+### Changed
+
+- `init()` returns `Result<_, InitError>` (uses `try_init`); `LOG_LEVEL` parsed via the four-level contract.
+- `transport` is `"unverified"` when no components report; `/metrics` sends the Prometheus content type.
+- Reserved `timestamp`/`level`/`target` keys are written after event fields.
+- Removed unused `uuid` dependency; runtime dependency pins relaxed to caret.
+
 ## [0.1.0] - 2026-09-22
 
 ### Added

@@ -16,3 +16,11 @@ pub enum MetricsRenderError {
     #[error("metrics output was not valid UTF-8: {0}")]
     Utf8(#[from] std::string::FromUtf8Error),
 }
+
+/// Failures from [`crate::telemetry::init`].
+#[derive(Debug, thiserror::Error)]
+pub enum InitError {
+    /// A global `tracing` subscriber was already installed in this process.
+    #[error("global tracing subscriber already initialized: {0}")]
+    AlreadyInitialized(String),
+}

@@ -23,7 +23,7 @@ pub enum LevelError {
 /// directive string. Rejecting anything else (rather than forwarding
 /// arbitrary `EnvFilter` syntax) keeps `LOG_LEVEL` a small, documented
 /// contract instead of an accidental passthrough for filter expressions.
-fn parse_level(level: &str) -> Result<EnvFilter, LevelError> {
+pub(crate) fn parse_level(level: &str) -> Result<EnvFilter, LevelError> {
     match level.to_lowercase().as_str() {
         "error" | "warn" | "info" | "debug" => Ok(EnvFilter::new(level.to_lowercase())),
         other => Err(LevelError::InvalidLevel(other.to_string())),

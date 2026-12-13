@@ -13,7 +13,7 @@ use penguin_logging::{ServiceConfig, init};
 #[tokio::main]
 async fn main() {
     let cfg = ServiceConfig::from_env("svc-process");
-    let (_guard, level_handle, registry) = init(cfg);
+    let (_guard, level_handle, registry) = init(cfg).expect("telemetry init");
     tracing::info!("svc-process starting");
     // ... build your axum app, mount penguin_logging::health::router(state) ...
 }

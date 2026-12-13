@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::State;
+use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Json};
 use axum::routing::get;
@@ -24,10 +25,16 @@ pub struct TransportAspect {
     pub auth: bool,
 }
 
-/// Computes the top-level `transport` field: `"secure"` only when every
-/// component/aspect reported is on, `"insecure"` otherwise -- the exact
-/// D20 rule from spec §11.6.4.
+/// Computes the top-level `transport` field: `"secure"` only when at least
+/// one component reported and every one has TLS and auth on, `"insecure"`
+/// when any is off, and `"unverified"` when no component reported at all
+/// (spec §11.6.4 D20, minus the vacuous-truth case).
 pub fn overall_transport(detail: &BTreeMap<String, TransportAspect>) -> &'static str {
+    if detail.is_empty() {
+        // Nothing was reported, so nothing was verified -- never claim
+        // "secure" vacuously.
+        return "unverified";
+    }
     let all_secure = detail.values().all(|aspect| aspect.tls && aspect.auth);
     if all_secure {
         "secure"
@@ -49,7 +56,7 @@ pub struct HealthReport {
     pub service: String,
     /// The service's own version string (e.g. its crate/build version).
     pub version: String,
-    /// `"secure"` or `"insecure"` -- see [`overall_transport`].
+    /// `"secure"`, `"insecure"` or `"unverified"` -- see [`overall_transport`].
     pub transport: &'static str,
     /// Per-component TLS/auth posture, spec §11.6.4's `transport_detail`.
     pub transport_detail: BTreeMap<String, TransportAspect>,
@@ -101,6 +108,9 @@ async fn health_handler(State(state): State<HealthState>) -> impl IntoResponse {
     (status_code, Json(report))
 }
 
+/// Prometheus text exposition format content type.
+const PROMETHEUS_CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
+
 /// Bare liveness probe for Kubernetes -- no JSON, no dependency checks.
 async fn healthz_handler() -> &'static str {
     "ok"
@@ -108,7 +118,10 @@ async fn healthz_handler() -> &'static str {
 
 async fn metrics_handler(State(state): State<HealthState>) -> impl IntoResponse {
     match crate::telemetry::render_metrics(&state.metrics_registry) {
-        Ok(body) => (StatusCode::OK, body).into_response(),
+        Ok(body) => {
+            let headers = [(CONTENT_TYPE, PROMETHEUS_CONTENT_TYPE)];
+            (StatusCode::OK, headers, body).into_response()
+        }
         Err(err) => {
             tracing::error!(error = %err, "failed to render prometheus metrics");
             (StatusCode::INTERNAL_SERVER_ERROR, "metrics render failed").into_response()
@@ -164,8 +177,8 @@ mod tests {
     }
 
     #[test]
-    fn overall_transport_with_no_components_is_secure_vacuously() {
-        assert_eq!(overall_transport(&BTreeMap::new()), "secure");
+    fn overall_transport_with_no_components_is_unverified() {
+        assert_eq!(overall_transport(&BTreeMap::new()), "unverified");
     }
 
     #[tokio::test]
@@ -213,5 +226,9 @@ mod tests {
         let response = server.get("/metrics").await;
         response.assert_status_ok();
         response.assert_text_contains("test_up 1");
+        assert_eq!(
+            response.header("content-type"),
+            "text/plain; version=0.0.4; charset=utf-8"
+        );
     }
 }
