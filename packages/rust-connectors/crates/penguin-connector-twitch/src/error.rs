@@ -1,3 +1,6 @@
+// Copyright 2026 Penguin Tech Inc
+// SPDX-License-Identifier: MPL-2.0
+
 //! Error type for the Twitch connector (IRC transport + EventSub verification).
 //!
 //! Mirrors the retryable/non-retryable split `waddle_transports`

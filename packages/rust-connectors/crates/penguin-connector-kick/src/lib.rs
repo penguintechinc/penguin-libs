@@ -1,29 +1,21 @@
 // Copyright 2026 Penguin Tech Inc
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MPL-2.0
 
-//! Kick connector — **scaffold, not yet implemented.**
+//! Kick connector: Pusher chat WebSocket receiver (`chatrooms.{id}.v2`),
+//! fail-closed webhook signature verification (RSA-SHA256 + HMAC-SHA256),
+//! and Public API v1 REST message sender.
 //!
-//! Design spec §4.10 (`docs/superpowers/specs/2026-09-14-rust-data-plane-design.md`
-//! in the `waddles` repo) assigns this crate: a Pusher-protocol chat
-//! `Receiver` (one WS per channel slug, public Pusher app key), inbound
-//! webhook `verify_signature` (HMAC-SHA256 over the raw body, fail-closed —
-//! `X-Kick-Signature`, spec §10.1), and a REST `Sender`.
-//!
-//! **Deferred to a follow-up wave** (M1 prioritized Twitch + Discord as the
-//! highest-traffic platforms — see the `penguin-connectors` PR description
-//! for the M1 completion table). Porting source for the eventual
-//! implementation: `core/svc_ingest/receivers/kick_pusher.py` and
-//! `core/svc_action/bundles/kick_send_action.py` in the `waddles` repo.
+//! Pure wire protocol only — zero Valkey or Postgres dependencies.
 
-/// Error type reserved for the eventual Pusher client, webhook verifier and
-/// REST sender.
-#[derive(Debug, thiserror::Error)]
-pub enum KickError {
-    /// Placeholder variant — replaced with real error cases when the
-    /// Pusher client and webhook verification land.
-    #[error("penguin-connector-kick not yet implemented: {0}")]
-    NotImplemented(String),
-}
+pub mod error;
+pub mod pusher;
+pub mod rest;
+pub mod webhook;
+
+pub use error::KickError;
+pub use pusher::{KickChatMessage, KickPusherReceiver, PusherConfig, PusherSession};
+pub use rest::{KickRestConfig, KickRestSender};
+pub use webhook::{verify_hmac_signature, verify_rsa_signature, verify_signature};
 
 /// Crate version, sourced from Cargo.toml.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

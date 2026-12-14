@@ -12,6 +12,7 @@ ignore = []
 # tokio-tungstenite's rustls-tls-webpki-roots feature) — a permissive data
 # license, not copyleft; standard to allow alongside the code licenses below.
 allow = [
+    "MPL-2.0",
     "Apache-2.0",
     "MIT",
     "BSD-2-Clause",
