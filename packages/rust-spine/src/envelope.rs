@@ -148,33 +148,51 @@ pub const TENANT_WIDE_COMMUNITY_ID: i32 = 0;
 
 const BUNDLE_STAGES: [&str; 3] = ["ingest", "process", "action"];
 
+const MAX_APP_ID_LEN: usize = 128;
+const MAX_APP_ID_SEGMENT_LEN: usize = 64;
+
 fn is_valid_app_id_segment(seg: &str) -> bool {
     !seg.is_empty()
+        && seg.len() <= MAX_APP_ID_SEGMENT_LEN
+        && !seg.starts_with('-')
+        && !seg.ends_with('-')
         && seg
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// Validates `^[a-z0-9-]+\.[a-z0-9-]+\.[a-z0-9-]+$`, i.e. exactly
-/// `<github-org>.<repo>.<bundle-name>`, without pulling in a `regex`
-/// dependency for one pattern. The legacy four-segment `waddles.*` form is
-/// rejected.
+/// Validates `^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.[a-z0-9]([a-z0-9-]*[a-z0-9])?\.[a-z0-9]([a-z0-9-]*[a-z0-9])?$`,
+/// i.e. exactly `<github-org>.<repo>.<bundle-name>`, bounded in length and
+/// free of leading/trailing hyphens, without pulling in a `regex` dependency
+/// for one pattern. The legacy four-segment `waddles.*` form is rejected.
 fn is_valid_app_id(s: &str) -> bool {
+    if s.len() > MAX_APP_ID_LEN {
+        return false;
+    }
     let parts: Vec<&str> = s.split('.').collect();
     parts.len() == 3 && parts.iter().all(|seg| is_valid_app_id_segment(seg))
 }
 
-/// Validates a W3C `traceparent` (`00-<32 hex>-<16 hex>-<2 hex>`, spec Sec6.1.2).
+fn is_lowercase_hex(s: &str) -> bool {
+    s.bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Validates a W3C `traceparent` (`00-<32 lowercase hex>-<16 lowercase hex>-<2 lowercase hex>`,
+/// spec Sec6.1.2). Per W3C Trace Context, uppercase hex is invalid and
+/// all-zero `trace-id` or `parent-id` values are forbidden.
 fn is_valid_traceparent(s: &str) -> bool {
     let parts: Vec<&str> = s.split('-').collect();
     parts.len() == 4
         && parts[0] == "00"
         && parts[1].len() == 32
-        && parts[1].chars().all(|c| c.is_ascii_hexdigit())
+        && is_lowercase_hex(parts[1])
+        && parts[1].bytes().any(|b| b != b'0')
         && parts[2].len() == 16
-        && parts[2].chars().all(|c| c.is_ascii_hexdigit())
+        && is_lowercase_hex(parts[2])
+        && parts[2].bytes().any(|b| b != b'0')
         && parts[3].len() == 2
-        && parts[3].chars().all(|c| c.is_ascii_hexdigit())
+        && is_lowercase_hex(parts[3])
 }
 
 /// Extracts the 32-hex trace-id segment from a validated `traceparent`
@@ -450,6 +468,13 @@ impl TryFrom<RawStageEnvelope> for StageEnvelope {
             return Err(env_err(format!(
                 "'app_id' {:?} does not match the required <github-org>.<repo>.<bundle-name> shape",
                 raw.app_id
+            )));
+        }
+        if let Some(target_app_id) = &raw.target_app_id
+            && !is_valid_app_id(target_app_id)
+        {
+            return Err(env_err(format!(
+                "'target_app_id' {target_app_id:?} does not match the required <github-org>.<repo>.<bundle-name> shape"
             )));
         }
         validate_rfc3339_millis_z("ts", &raw.ts)?;
@@ -731,6 +756,58 @@ mod tests {
                 serde_json::from_value::<StageEnvelope>(v).is_err(),
                 "{bad:?}"
             );
+        }
+        for bad in ["-a.b.c", "a-.b.c", "a.-b.c", "a.b.c-", "a:b.c.d"] {
+            let mut v = valid_stage_envelope_json();
+            v["app_id"] = json!(bad);
+            assert!(
+                serde_json::from_value::<StageEnvelope>(v).is_err(),
+                "{bad:?}"
+            );
+        }
+        // Over-length app_id and segment are rejected.
+        let long_seg = "a".repeat(MAX_APP_ID_SEGMENT_LEN + 1);
+        let mut v = valid_stage_envelope_json();
+        v["app_id"] = json!(format!("{long_seg}.b.c"));
+        assert!(serde_json::from_value::<StageEnvelope>(v).is_err());
+
+        let long_total = format!("{}.{}.{}", "a".repeat(50), "b".repeat(50), "c".repeat(30));
+        let mut v = valid_stage_envelope_json();
+        v["app_id"] = json!(long_total);
+        assert!(serde_json::from_value::<StageEnvelope>(v).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_target_app_id() {
+        for bad in ["", "bad-no-dots", "a.b:injected.c", "-a.b.c", "a.b.c-"] {
+            let mut v = valid_stage_envelope_json();
+            v["target_app_id"] = json!(bad);
+            assert!(
+                serde_json::from_value::<StageEnvelope>(v).is_err(),
+                "target_app_id={bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_uppercase_or_all_zero_traceparent() {
+        for bad in [
+            // Uppercase hex in trace-id, parent-id, or flags.
+            "00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00F067AA0BA902B7-01",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-0A",
+            // All-zero trace-id.
+            "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+            // All-zero parent-id.
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+        ] {
+            let mut v = valid_stage_envelope_json();
+            v["trace"] = json!({"traceparent": bad, "tracestate": null});
+            assert!(
+                serde_json::from_value::<StageEnvelope>(v).is_err(),
+                "traceparent={bad:?}"
+            );
+            assert_eq!(trace_id_from_traceparent(bad), None);
         }
     }
 

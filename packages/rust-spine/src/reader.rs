@@ -8,9 +8,8 @@ use std::sync::Arc;
 use redis::AsyncCommands;
 use redis::streams::StreamReadOptions;
 
-use crate::client::{Delivered, Grant, SpineClient, build_redis_client};
-use crate::config::{SpineConfig, validate_block_timeout};
-use crate::envelope::StageEnvelope;
+use crate::client::{Delivered, Grant, SpineClient, decode_stream_entry};
+use crate::config::{SpineConfig, build_redis_client};
 use crate::error::SpineError;
 use crate::metrics::SpineMetrics;
 use crate::scope::Stage;
@@ -19,7 +18,6 @@ use crate::scope::Stage;
 /// Sec5.7). Never shares its connection with [`SpineClient`]'s admin
 /// traffic — both connection-separation rules are enforced by
 /// construction, not convention.
-#[derive(Clone)]
 pub struct GroupReader {
     conn: redis::aio::MultiplexedConnection,
     grants: Vec<Grant>,
@@ -64,7 +62,7 @@ impl GroupReader {
         dlq: SpineClient,
         metrics: Arc<dyn SpineMetrics>,
     ) -> Result<Self, SpineError> {
-        validate_block_timeout("SPINE_BLOCK_MS", cfg.block_ms, cfg.drain_socket_timeout_s)?;
+        cfg.validate()?;
 
         let client = build_redis_client(cfg)?;
 
@@ -120,15 +118,8 @@ impl GroupReader {
         };
         for key in reply.keys {
             for entry in key.ids {
-                let env_field: Option<String> = entry
-                    .map
-                    .get("env")
-                    .and_then(|v| redis::from_redis_value_ref::<String>(v).ok());
-                match env_field
-                    .as_deref()
-                    .and_then(|s| serde_json::from_str::<StageEnvelope>(s).ok())
-                {
-                    Some(env) => {
+                match decode_stream_entry(&entry.map) {
+                    Ok(env) => {
                         delivered.push(Delivered {
                             stream: key.key.clone(),
                             entry_id: entry.id,
@@ -137,7 +128,7 @@ impl GroupReader {
                             group: self.app_id.clone(),
                         });
                     }
-                    None => {
+                    Err(raw_field) => {
                         self.dlq
                             .dead_letter_unparseable(
                                 self.stage,
@@ -145,7 +136,7 @@ impl GroupReader {
                                 &self.app_id,
                                 &entry.id,
                                 1,
-                                env_field.as_deref().unwrap_or(""),
+                                &raw_field,
                             )
                             .await?;
                         self.metrics

@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! The two Sec5.7 client connection-separation rules, plus grant
 //! enforcement, tested against the pinned Valkey container. Run via
 //! `make test-integration-spine`.
@@ -66,8 +66,10 @@ async fn rule_2_a_dedicated_reader_connection_survives_a_cancelled_block_and_a_s
         .await
         .unwrap();
 
-    let scope = Scope::new("acme", Some("main".to_string()));
-    let stream = scope.source_stream("twitch", &format!("client-rule2-{}", uuid::Uuid::new_v4()));
+    let scope = Scope::new("acme", Some("main".to_string())).unwrap();
+    let stream = scope
+        .source_stream("twitch", &format!("client-rule2-{}", uuid::Uuid::new_v4()))
+        .unwrap();
     let app_id = "penguintechinc.waddles.commands";
     dlq.ensure_group(&stream, app_id).await.unwrap();
 
@@ -141,11 +143,13 @@ async fn grant_enforcement_refuses_a_stream_outside_the_grant_list_even_with_an_
         .await
         .unwrap();
 
-    let scope = Scope::new("acme", Some("main".to_string()));
-    let granted_stream =
-        scope.source_stream("discord", &format!("granted-{}", uuid::Uuid::new_v4()));
-    let ungranted_stream =
-        scope.source_stream("twitch", &format!("ungranted-{}", uuid::Uuid::new_v4()));
+    let scope = Scope::new("acme", Some("main".to_string())).unwrap();
+    let granted_stream = scope
+        .source_stream("discord", &format!("granted-{}", uuid::Uuid::new_v4()))
+        .unwrap();
+    let ungranted_stream = scope
+        .source_stream("twitch", &format!("ungranted-{}", uuid::Uuid::new_v4()))
+        .unwrap();
     let app_id = "penguintechinc.waddles.commands";
 
     // A group exists on the ungranted stream too -- proving the reader's
@@ -187,11 +191,13 @@ async fn envelope_invalid_entries_are_dead_lettered_and_excluded_from_read_resul
         .await
         .unwrap();
 
-    let scope = Scope::new("acme", Some("main".to_string()));
-    let stream = scope.source_stream(
-        "twitch",
-        &format!("envelope-invalid-{}", uuid::Uuid::new_v4()),
-    );
+    let scope = Scope::new("acme", Some("main".to_string())).unwrap();
+    let stream = scope
+        .source_stream(
+            "twitch",
+            &format!("envelope-invalid-{}", uuid::Uuid::new_v4()),
+        )
+        .unwrap();
     let app_id = "penguintechinc.waddles.commands";
     dlq.ensure_group(&stream, app_id).await.unwrap();
 

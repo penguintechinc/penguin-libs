@@ -11,20 +11,20 @@ keywords = ["valkey", "redis", "streams", "waddles"]
 categories = ["api-bindings", "asynchronous"]
 
 [dependencies]
-redis = { version = "=1.7.0", default-features = false, features = ["tokio-comp", "tls-rustls", "tokio-rustls-comp", "streams"] }
-serde = { version = "=1.0.230", features = ["derive"] }
+redis = { version = "1.7.0", default-features = false, features = ["tokio-comp", "tls-rustls", "tokio-rustls-comp", "streams"] }
+serde = { version = "1.0.230", features = ["derive"] }
 # `preserve_order`: golden-fixture round-trips (Task 8) require
 # deserialize -> re-serialize to be byte-identical (spec Sec14.1), which
 # needs `payload`/`config`/nested JSON object keys to keep their original
 # order rather than the crate's default alphabetical (BTreeMap) ordering.
-serde_json = { version = "=1.0.157", features = ["preserve_order"] }
-thiserror = "=2.0.20"
-tokio = { version = "=1.53.3", features = ["rt", "time", "sync", "macros", "net"] }
-tracing = "=0.1.44"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+thiserror = "2.0.20"
+tokio = { version = "1.53.3", features = ["rt", "time", "sync", "macros", "net"] }
+tracing = "0.1.44"
 # Replaced chrono (RUSTSEC-2026-0543, unmaintained) with `time`: only RFC 3339
 # parse-validation and a millisecond-UTC timestamp are needed.
-time = { version = "=0.3.55", default-features = false, features = ["std", "formatting", "parsing", "macros"] }
-uuid = { version = "=1.26.1", features = ["v4"] }
+time = { version = "0.3.55", default-features = false, features = ["std", "formatting", "parsing", "macros"] }
+uuid = { version = "1.26.1", features = ["v4"] }
 # PEM pre-validation of VALKEY_CA_FILE (rustls::pki_types) plus the
 # process-level CryptoProvider every TLS handshake needs: redis's
 # `tls-rustls` feature enables `dep:rustls` but requests no provider
@@ -34,13 +34,14 @@ uuid = { version = "=1.26.1", features = ["v4"] }
 # requires an explicit choice). `ring` is the traditional, widely-audited
 # choice; `probe_valkey`/`SpineClient::connect` install it once, guarded
 # by `std::sync::Once` (Sec12.6/Sec11.6.1's TLS paths, Task 10/13).
-rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring"] }
+rustls = { version = "0.23.46", default-features = false, features = ["std", "ring"] }
 # D30 envelope binding MAC (spec Sec5.11): HMAC-SHA256 over the tenant/
 # community/workstream_id/event_id/trace_id tuple, constant-time verified.
-hmac = "=0.12.1"
-sha2 = "=0.10.9"
-subtle = "=2.6.1"
-hex = "=0.4.3"
+hmac = "0.12.1"
+sha2 = "0.10.9"
+subtle = "2.6.1"
+hex = "0.4.3"
+zeroize = "1.9.0"
 
 [dev-dependencies]
 tokio = { version = "=1.53.3", features = ["full", "test-util"] }
@@ -60,3 +61,4 @@ missing_docs = "deny"
 
 [lints.clippy]
 unwrap_used = "deny"
+expect_used = "deny"
