@@ -1,6 +1,6 @@
 //! YAML parse-equivalence regression suite for the `serde_yaml_ng` ->
 //! `serde-saphyr` swap (RUSTSEC-2024-0449). Pins what
-//! [`penguin_bundle_host::manifest::parse_raw_yaml`] produces for a corpus of
+//! [`rust_dataplane_bundle_host::manifest::parse_raw_yaml`] produces for a corpus of
 //! representative and adversarial `bundle.yaml` inputs, so a future parser
 //! upgrade or option change that alters manifest semantics fails loudly.
 //!
@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use penguin_bundle_host::manifest::{
+use rust_dataplane_bundle_host::manifest::{
     parse_raw_yaml, schema::RawManifest, validate, Manifest, ValidationContext,
 };
 
@@ -765,7 +765,7 @@ fn basic_fixture_parses_and_validates_to_the_expected_manifest() {
             stages: vec!["action".into(), "process".into()],
             egress: vec![
                 ("api.spotify.com".into(), vec!["GET".into(), "POST".into()]),
-                ("*.googleapis.com".into(), all_methods),
+                ("*.youtube.com".into(), all_methods),
             ],
             data_tables: vec!["music_queue".into()],
             timeout_ms: 2000,
@@ -775,6 +775,9 @@ fn basic_fixture_parses_and_validates_to_the_expected_manifest() {
             routes_to: vec![],
             compatible_with: vec![],
             incompatible_with: vec![],
+            kind: Default::default(),
+            network: Default::default(),
+            requires: vec![],
         }
     );
 }

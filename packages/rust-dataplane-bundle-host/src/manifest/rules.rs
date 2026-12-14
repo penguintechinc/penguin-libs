@@ -13,13 +13,24 @@ use regex::Regex;
 
 use super::error::{ManifestError, Reason};
 use super::schema::{Manifest, RawConsumeRule, RawManifest};
+use super::vnext::{BundleKind, NetworkPolicy, RequiredService};
+use crate::net::{NetRule, NetRuleKind};
+
+const SEGMENT_PATTERN: &str = "[a-z0-9][a-z0-9_-]*";
+
+/// Maximum length of an `app_id`.
+const APP_ID_MAX_LEN: usize = 128;
 
 /// `app_id` is exactly `<github-org>.<repo>.<bundle-name>`: three
-/// dot-separated segments, each lowercase alphanumeric plus `-`. The
-/// legacy four-segment `waddles.<module>.<feature>.<app>` form is rejected.
+/// dot-separated segments, each lowercase alphanumeric plus internal `-`
+/// (no leading or trailing hyphens). The legacy four-segment
+/// `waddles.<module>.<feature>.<app>` form is rejected.
 static APP_ID_RE: LazyLock<Regex> = LazyLock::new(|| {
     #[allow(clippy::unwrap_used)] // infallible: a literal regex built once at process startup.
-    Regex::new(r"^[a-z0-9-]+\.[a-z0-9-]+\.[a-z0-9-]+$").unwrap()
+    Regex::new(
+        r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$",
+    )
+    .unwrap()
 });
 
 /// `feature` is descriptive only: dotted lowercase tokens with no relation
@@ -40,6 +51,13 @@ static SEMVER_RE: LazyLock<Regex> = LazyLock::new(|| {
         r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$",
     )
     .unwrap()
+});
+
+/// A dotted bundle reference (`requires[].bundle`): lowercase segments of
+/// `[a-z0-9_-]` joined by `.`, at least two segments.
+static BUNDLE_REF_RE: LazyLock<Regex> = LazyLock::new(|| {
+    #[allow(clippy::unwrap_used)] // infallible: a literal regex built once at process startup.
+    Regex::new(&format!(r"^{SEGMENT_PATTERN}(\.{SEGMENT_PATTERN})+$")).unwrap()
 });
 
 static EVENT_TYPE_SEGMENT_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -194,7 +212,7 @@ pub fn validate(raw: &RawManifest, ctx: &ValidationContext<'_>) -> Result<Manife
     require_semver(version, "version")?;
 
     // V3: app_id matches the three-segment `<github-org>.<repo>.<bundle-name>` pattern.
-    if !APP_ID_RE.is_match(app_id) {
+    if !is_valid_app_id(app_id) {
         return Err(ManifestError::new(
             Reason::NotNamespaced,
             format!("app_id {app_id:?} must be '<github-org>.<repo>.<bundle-name>'"),
@@ -277,7 +295,7 @@ pub fn validate(raw: &RawManifest, ctx: &ValidationContext<'_>) -> Result<Manife
         .iter()
         .chain(raw.incompatible_with.iter())
     {
-        if !APP_ID_RE.is_match(other_app_id) {
+        if !is_valid_app_id(other_app_id) {
             return Err(ManifestError::new(
                 Reason::InvalidCompatAppId,
                 format!("compatible_with/incompatible_with entry {other_app_id:?} must be '<github-org>.<repo>.<bundle-name>'"),
@@ -285,7 +303,8 @@ pub fn validate(raw: &RawManifest, ctx: &ValidationContext<'_>) -> Result<Manife
         }
     }
 
-    // V12/V13: presentation vs. script stage entry-point shape.
+    // V12/V13: presentation vs. script stage entry-point shape, plus safe
+    // relative-path validation on all stage path fields.
     for (stage_name, stage) in &raw.stages {
         if stage_name == "presentation" {
             if stage.html_entrypoint.is_none() {
@@ -308,13 +327,37 @@ pub fn validate(raw: &RawManifest, ctx: &ValidationContext<'_>) -> Result<Manife
                 ),
             ));
         }
+        if let Some(ref path) = stage.html_entrypoint {
+            validate_stage_path(path, "html_entrypoint")?;
+        }
+        for asset in &stage.assets {
+            validate_stage_path(asset, "assets[]")?;
+        }
+        if let Some(ref path) = stage.browser_source_path {
+            validate_stage_path(path, "browser_source_path")?;
+        }
+        if let Some(ref path) = stage.entry {
+            validate_stage_path(path, "entry")?;
+        }
     }
 
-    // V14: schema_version is exactly 2.
-    if raw.schema_version != Some(2) {
+    // V14: schema_version is 2 (legacy) or 3 (v-next). v3-only fields on a
+    // v2 document are rejected rather than silently honoured or dropped.
+    let schema_version = match raw.schema_version {
+        Some(v @ (2 | 3)) => v,
+        other => {
+            return Err(ManifestError::new(
+                Reason::UnsupportedSchemaVersion,
+                format!("schema_version {other:?} must be 2 or 3"),
+            ))
+        }
+    };
+    if schema_version == 2
+        && (raw.kind.is_some() || raw.network.is_some() || raw.requires.is_some())
+    {
         return Err(ManifestError::new(
             Reason::UnsupportedSchemaVersion,
-            format!("schema_version {:?} must be exactly 2", raw.schema_version),
+            "kind/network/requires require schema_version 3".to_string(),
         ));
     }
 
@@ -511,7 +554,7 @@ pub fn validate(raw: &RawManifest, ctx: &ValidationContext<'_>) -> Result<Manife
     // V30a: routes_to entries are syntactically valid app_ids, and (when
     // a registry is supplied) present in it.
     for target in &raw.routes_to {
-        if !APP_ID_RE.is_match(target) {
+        if !is_valid_app_id(target) {
             return Err(ManifestError::new(
                 Reason::InvalidRoutesToTarget,
                 format!("routes_to entry {target:?} must be a '<github-org>.<repo>.<bundle-name>' app_id with no wildcard"),
@@ -541,13 +584,19 @@ pub fn validate(raw: &RawManifest, ctx: &ValidationContext<'_>) -> Result<Manife
         }
     }
 
+    // V32-V34 (v3): kind, network allowlist, required services.
+    let (kind, network, requires) = validate_vnext(raw, ctx)?;
+
     let permissions = raw
         .requires_scopes
         .clone()
         .unwrap_or_else(|| raw.permissions.clone());
 
+    let mut stages: Vec<String> = raw.stages.keys().cloned().collect();
+    stages.sort();
+
     Ok(Manifest {
-        schema_version: raw.schema_version.unwrap_or(2),
+        schema_version,
         app_id: app_id.to_string(),
         name: name.to_string(),
         version: version.to_string(),
@@ -558,7 +607,7 @@ pub fn validate(raw: &RawManifest, ctx: &ValidationContext<'_>) -> Result<Manife
         artifact: artifact.to_string(),
         execution_model: execution_model.to_string(),
         is_default: raw.is_default,
-        stages: raw.stages.keys().cloned().collect(),
+        stages,
         egress: raw
             .egress
             .iter()
@@ -582,7 +631,113 @@ pub fn validate(raw: &RawManifest, ctx: &ValidationContext<'_>) -> Result<Manife
         routes_to: raw.routes_to.clone(),
         compatible_with: raw.compatible_with.clone(),
         incompatible_with: raw.incompatible_with.clone(),
+        kind,
+        network,
+        requires,
     })
+}
+
+/// Validates the v3-only `kind`, `network` and `requires` fields (V32-V34).
+/// Absent fields yield the fail-closed defaults: an `app` with no network
+/// and no required services. Every parsed `network.egress` FQDN/wildcard is
+/// also checked against the tenant egress denylist (V21 for v-next).
+fn validate_vnext(
+    raw: &RawManifest,
+    ctx: &ValidationContext<'_>,
+) -> Result<(BundleKind, NetworkPolicy, Vec<RequiredService>), ManifestError> {
+    let kind = match raw.kind.as_deref() {
+        None => BundleKind::App,
+        Some(value) => BundleKind::parse(value).ok_or_else(|| {
+            ManifestError::new(
+                Reason::InvalidBundleKind,
+                format!("kind {value:?} must be \"app\" or \"service\""),
+            )
+        })?,
+    };
+
+    let parse_rules = |rules: &[String], dir: &str| -> Result<Vec<NetRule>, ManifestError> {
+        rules
+            .iter()
+            .map(|rule| {
+                NetRule::parse(rule).map_err(|err| {
+                    ManifestError::new(
+                        Reason::InvalidNetworkRule,
+                        format!("network.{dir} entry {rule:?}: {err}"),
+                    )
+                })
+            })
+            .collect()
+    };
+    let network = match &raw.network {
+        None => NetworkPolicy::default(),
+        Some(net) => NetworkPolicy {
+            ingress: parse_rules(&net.ingress, "ingress")?,
+            egress: parse_rules(&net.egress, "egress")?,
+        },
+    };
+    for rule in &network.egress {
+        if net_rule_denylisted(rule, ctx.egress_denylist) {
+            return Err(ManifestError::new(
+                Reason::EgressHostDenylisted,
+                format!("network.egress entry {rule} matches or covers the tenant egress denylist"),
+            ));
+        }
+    }
+
+    let mut requires = Vec::new();
+    for entry in raw.requires.as_deref().unwrap_or_default() {
+        let bundle = entry.bundle.as_deref().unwrap_or_default();
+        if !BUNDLE_REF_RE.is_match(bundle) {
+            return Err(ManifestError::new(
+                Reason::InvalidRequires,
+                format!("requires bundle {bundle:?} is not a valid bundle id"),
+            ));
+        }
+        if requires
+            .iter()
+            .any(|r: &RequiredService| r.bundle == bundle)
+        {
+            return Err(ManifestError::new(
+                Reason::InvalidRequires,
+                format!("requires lists bundle {bundle:?} more than once"),
+            ));
+        }
+        let min_version = match entry.min_version.as_deref() {
+            None => None,
+            Some(text) => Some(semver::Version::parse(text).map_err(|err| {
+                ManifestError::new(
+                    Reason::InvalidRequires,
+                    format!("requires {bundle:?} min_version {text:?}: {err}"),
+                )
+            })?),
+        };
+        requires.push(RequiredService {
+            bundle: bundle.to_string(),
+            min_version,
+        });
+    }
+    Ok((kind, network, requires))
+}
+
+fn is_valid_app_id(value: &str) -> bool {
+    value.len() <= APP_ID_MAX_LEN && APP_ID_RE.is_match(value)
+}
+
+fn validate_stage_path(value: &str, field: &str) -> Result<(), ManifestError> {
+    if value.is_empty()
+        || value.starts_with('/')
+        || value.starts_with('\\')
+        || value.split(['/', '\\']).any(|seg| seg == "..")
+        || value.chars().any(char::is_control)
+    {
+        return Err(ManifestError::new(
+            Reason::InvalidStagePath,
+            format!(
+                "{field} {value:?} must be a non-empty relative path with no '..' traversal or control characters"
+            ),
+        ));
+    }
+    Ok(())
 }
 
 fn require_str<'a>(value: Option<&'a str>, field: &str) -> Result<&'a str, ManifestError> {
@@ -607,61 +762,78 @@ fn require_semver(value: &str, field: &str) -> Result<(), ManifestError> {
 }
 
 fn is_valid_egress_host(host: &str) -> bool {
-    if host.is_empty() || host == "*" {
-        return false;
-    }
     if host.to_ascii_lowercase() != host {
         return false;
     }
-    if host.contains("://") || host.contains('/') || host.contains(':') || host.contains('@') {
+    // v2 `egress[].host` permits exact FQDNs or bare leftmost `*.` wildcards
+    // (no CIDRs, no intra-label globs). All DNS, numeric-IP, internal-host,
+    // PSL-wildcard and 253-byte checks are delegated to `crate::net::NetRule`.
+    if let Some(rest) = host.strip_prefix("*.") {
+        if rest.contains('*') {
+            return false;
+        }
+    } else if host.contains('*') {
         return false;
     }
-    if host == "localhost" {
-        return false;
-    }
-    if host.parse::<std::net::Ipv4Addr>().is_ok() || host.parse::<std::net::Ipv6Addr>().is_ok() {
-        return false;
-    }
+    matches!(
+        NetRule::parse(host),
+        Ok(rule) if matches!(rule.kind(), NetRuleKind::Fqdn | NetRuleKind::Wildcard)
+    )
+}
 
-    let fqdn = match host.strip_prefix("*.") {
-        Some(suffix) if !suffix.contains('*') => suffix,
-        Some(_) => return false, // more than one wildcard label
-        None if !host.contains('*') => host,
-        None => return false,
+/// True when a parsed `network.egress` rule is denied by the tenant
+/// denylist: an exact FQDN rule is denied if it matches an entry (exact or
+/// under a `*.` entry); a wildcard rule is denied if it is itself under a
+/// denylisted wildcard OR if it COVERS any denylisted host/wildcard (so
+/// `*.example.com` cannot launder a denylisted `blocked.example.com`).
+/// CIDR rules are not hostnames and are unaffected. Case-insensitive.
+fn net_rule_denylisted(rule: &NetRule, denylist: &[String]) -> bool {
+    let text = rule.to_string();
+    let wildcard = match rule.kind() {
+        NetRuleKind::Fqdn => None,
+        NetRuleKind::Wildcard => text.split_once('.'),
+        NetRuleKind::Ipv4Cidr | NetRuleKind::Ipv6Cidr => return false,
     };
-
-    is_valid_fqdn(fqdn)
-}
-
-fn is_valid_fqdn(value: &str) -> bool {
-    let labels: Vec<&str> = value.split('.').collect();
-    labels.len() >= 2 && labels.iter().all(|label| is_valid_dns_label(label))
-}
-
-fn is_valid_dns_label(label: &str) -> bool {
-    if label.is_empty() || label.len() > 63 {
+    if is_denylisted(&text, denylist) {
+        return true;
+    }
+    let Some((label, suffix)) = wildcard else {
+        return false;
+    };
+    if label == "*" {
         return false;
     }
-    let bytes = label.as_bytes();
-    let starts_ok = bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit();
-    let ends_ok = {
-        let last = bytes[bytes.len() - 1];
-        last.is_ascii_lowercase() || last.is_ascii_digit()
-    };
-    starts_ok
-        && ends_ok
-        && label
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    // Intra-label glob: covers a single label directly under `suffix`.
+    denylist.iter().any(|raw_entry| {
+        let entry = raw_entry.to_ascii_lowercase();
+        let covered = entry.strip_prefix("*.").unwrap_or(&entry);
+        rule.host_matches(covered) || covered == suffix
+    })
 }
 
+/// True when `host` (exact FQDN or `*.` wildcard) matches or covers any
+/// entry in `denylist`, ASCII case-insensitively. Bidirectional wildcard
+/// coverage prevents a bundle from declaring `*.example.com` to bypass a
+/// denylisted `blocked.example.com` or `*.blocked.example.com`.
 fn is_denylisted(host: &str, denylist: &[String]) -> bool {
-    denylist.iter().any(|entry| {
-        if entry == host {
+    let host_lc = host.to_ascii_lowercase();
+    let host_wildcard_suffix = host_lc.strip_prefix("*.");
+    let host_base = host_wildcard_suffix.unwrap_or(&host_lc);
+    denylist.iter().any(|raw_entry| {
+        let entry = raw_entry.to_ascii_lowercase();
+        if entry == host_lc {
             return true;
         }
-        if let Some(suffix) = entry.strip_prefix("*.") {
-            return host == suffix || host.ends_with(&format!(".{suffix}"));
+        if let Some(entry_suffix) = entry.strip_prefix("*.") {
+            if host_base == entry_suffix || host_base.ends_with(&format!(".{entry_suffix}")) {
+                return true;
+            }
+        }
+        if let Some(host_suffix) = host_wildcard_suffix {
+            let entry_base = entry.strip_prefix("*.").unwrap_or(&entry);
+            if entry_base == host_suffix || entry_base.ends_with(&format!(".{host_suffix}")) {
+                return true;
+            }
         }
         false
     })
@@ -692,9 +864,6 @@ fn validate_consume_rule(
     }
     let mut has_wildcard = platform == "*";
     for pattern in &rule.event_types {
-        if pattern == "**" {
-            has_wildcard = true;
-        }
         let segments_ok = pattern
             .split('.')
             .all(|segment| EVENT_TYPE_SEGMENT_RE.is_match(segment));
@@ -703,6 +872,12 @@ fn validate_consume_rule(
                 Reason::InvalidEventTypePattern,
                 format!("consumes event_types entry {pattern:?} is not a valid glob over the dotted event_type namespace"),
             ));
+        }
+        if pattern
+            .split('.')
+            .all(|segment| segment == "*" || segment == "**")
+        {
+            has_wildcard = true;
         }
     }
 
@@ -796,7 +971,10 @@ mod tests {
                 "{ok}"
             );
         }
-        for bad in ["a.b", "a.b.c.d", "A.b.c", "a.b.c_d", "a..c", "a.b.c.", ""] {
+        for bad in [
+            "a.b", "a.b.c.d", "A.b.c", "a.b.c_d", "a..c", "a.b.c.", "", "-a.b.c", "a-.b.c",
+            "a.-b.c", "a.b-.c", "a.b.-c", "a.b.c-",
+        ] {
             let mut raw = base_manifest();
             raw.app_id = Some(bad.to_string());
             assert!(
@@ -804,6 +982,15 @@ mod tests {
                 "{bad}"
             );
         }
+        let mut too_long = base_manifest();
+        too_long.app_id = Some(format!(
+            "{}.{}.{}",
+            "a".repeat(50),
+            "b".repeat(50),
+            "c".repeat(50)
+        ));
+        let err = validate(&too_long, &ValidationContext::default()).expect_err("must reject >128");
+        assert_eq!(err.reason, Reason::NotNamespaced);
     }
 
     #[test]
@@ -922,23 +1109,49 @@ mod tests {
         assert!(!is_valid_egress_host("example.com:8080"));
         assert!(!is_valid_egress_host("user@example.com"));
         assert!(!is_valid_egress_host("localhost"));
+        assert!(!is_valid_egress_host("*.localhost"));
         assert!(!is_valid_egress_host("127.0.0.1"));
+        assert!(!is_valid_egress_host("127.1"));
+        assert!(!is_valid_egress_host("169.254.43518"));
+        assert!(!is_valid_egress_host("0x7f.1"));
+        assert!(!is_valid_egress_host("0177.0.0.1"));
         assert!(!is_valid_egress_host("::1"));
+        assert!(!is_valid_egress_host("203.0.113.0/24"));
+        assert!(!is_valid_egress_host("*.com"));
+        assert!(!is_valid_egress_host("*.co.uk"));
+        assert!(!is_valid_egress_host("cdn-*.example.com"));
         assert!(!is_valid_egress_host("*.*.example.com"));
         assert!(!is_valid_egress_host("single-label"));
         assert!(!is_valid_egress_host(&format!("{}.com", "a".repeat(64))));
+        // >253-byte FQDN composed of valid <=63-byte labels.
+        let over_253 = format!(
+            "{}.{}.{}.{}.com",
+            "a".repeat(63),
+            "b".repeat(63),
+            "c".repeat(63),
+            "d".repeat(63)
+        );
+        assert!(over_253.len() > 253);
+        assert!(!is_valid_egress_host(&over_253));
     }
 
     #[test]
-    fn is_denylisted_matches_exact_and_wildcard_suffix_entries() {
-        let exact = vec!["blocked.example.com".to_string()];
+    fn is_denylisted_matches_exact_wildcard_bidirectional_and_case_insensitive() {
+        let exact = vec!["Blocked.Example.COM".to_string()];
         assert!(is_denylisted("blocked.example.com", &exact));
+        assert!(is_denylisted("BLOCKED.EXAMPLE.COM", &exact));
+        assert!(is_denylisted("*.example.com", &exact));
         assert!(!is_denylisted("other.example.com", &exact));
 
-        let wildcard = vec!["*.example.com".to_string()];
+        let wildcard = vec!["*.Example.COM".to_string()];
         assert!(is_denylisted("sub.example.com", &wildcard));
         assert!(is_denylisted("example.com", &wildcard));
+        assert!(is_denylisted("*.sub.example.com", &wildcard));
         assert!(!is_denylisted("example.org", &wildcard));
+
+        let nested_wildcard = vec!["*.blocked.example.com".to_string()];
+        assert!(is_denylisted("*.example.com", &nested_wildcard));
+        assert!(!is_denylisted("*.other.example.com", &nested_wildcard));
     }
 
     #[test]
@@ -1032,5 +1245,127 @@ mod tests {
     #[test]
     fn unused_data_section_default_has_no_tables() {
         assert_eq!(RawDataSection::default().tables.len(), 0);
+    }
+
+    #[test]
+    fn v30_rejects_all_wildcard_only_event_type_patterns_unless_allowed() {
+        for pattern in ["*", "**", "**.**", "*.**", "*.*"] {
+            let rule = RawConsumeRule {
+                platform: Some("twitch".to_string()),
+                source_id: None,
+                event_types: vec![pattern.to_string()],
+                filters: HashMap::new(),
+            };
+            let err = validate_consume_rule(&rule, &ValidationContext::default())
+                .expect_err("must reject wildcard pattern when disallowed");
+            assert_eq!(err.reason, Reason::WildcardConsumesNotAllowed, "{pattern}");
+
+            let allow_ctx = ValidationContext {
+                allow_wildcard_consumes: true,
+                ..ValidationContext::default()
+            };
+            assert!(
+                validate_consume_rule(&rule, &allow_ctx).is_ok(),
+                "{pattern} should pass when allow_wildcard_consumes is true"
+            );
+        }
+        // Scoped prefix wildcard is not an all-wildcard consume.
+        let scoped = RawConsumeRule {
+            platform: Some("twitch".to_string()),
+            source_id: None,
+            event_types: vec!["chat.*".to_string()],
+            filters: HashMap::new(),
+        };
+        assert!(validate_consume_rule(&scoped, &ValidationContext::default()).is_ok());
+    }
+
+    #[test]
+    fn stage_paths_reject_empty_absolute_traversal_and_control_chars() {
+        let bad_paths = [
+            "",
+            "/etc/passwd",
+            "\\windows\\system32",
+            "..",
+            "../secret.html",
+            "sub/../../escape.js",
+            "ok/file\0.html",
+            "ok/file\n.html",
+        ];
+        for bad in bad_paths {
+            // entry
+            let mut raw = base_manifest();
+            raw.stages.get_mut("process").unwrap().entry = Some(bad.to_string());
+            let err = validate(&raw, &ValidationContext::default()).expect_err("bad entry");
+            assert_eq!(err.reason, Reason::InvalidStagePath, "entry {bad:?}");
+
+            // html_entrypoint
+            let mut raw = base_manifest();
+            raw.stages.insert(
+                "presentation".to_string(),
+                RawStage {
+                    html_entrypoint: Some(bad.to_string()),
+                    ..Default::default()
+                },
+            );
+            let err =
+                validate(&raw, &ValidationContext::default()).expect_err("bad html_entrypoint");
+            assert_eq!(
+                err.reason,
+                Reason::InvalidStagePath,
+                "html_entrypoint {bad:?}"
+            );
+
+            // assets
+            let mut raw = base_manifest();
+            raw.stages.insert(
+                "presentation".to_string(),
+                RawStage {
+                    html_entrypoint: Some("index.html".to_string()),
+                    assets: vec![bad.to_string()],
+                    ..Default::default()
+                },
+            );
+            let err = validate(&raw, &ValidationContext::default()).expect_err("bad asset");
+            assert_eq!(err.reason, Reason::InvalidStagePath, "asset {bad:?}");
+
+            // browser_source_path
+            let mut raw = base_manifest();
+            raw.stages.insert(
+                "presentation".to_string(),
+                RawStage {
+                    html_entrypoint: Some("index.html".to_string()),
+                    browser_source_path: Some(bad.to_string()),
+                    ..Default::default()
+                },
+            );
+            let err =
+                validate(&raw, &ValidationContext::default()).expect_err("bad browser_source_path");
+            assert_eq!(
+                err.reason,
+                Reason::InvalidStagePath,
+                "browser_source_path {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn manifest_stages_are_sorted_deterministically() {
+        let mut raw = base_manifest();
+        raw.stages.insert(
+            "presentation".to_string(),
+            RawStage {
+                html_entrypoint: Some("overlay.html".to_string()),
+                ..Default::default()
+            },
+        );
+        raw.stages.insert(
+            "action".to_string(),
+            RawStage {
+                entry: Some("bundles.x:dispatch".to_string()),
+                ..Default::default()
+            },
+        );
+        let manifest = validate(&raw, &ValidationContext::default()).expect("valid");
+        assert_eq!(manifest.stages, vec!["action", "presentation", "process"]);
     }
 }

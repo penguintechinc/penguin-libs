@@ -6,7 +6,7 @@
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use super::message::Frame;
+use super::message::{Frame, PROTOCOL_VERSION};
 
 /// `EXECUTOR_MAX_FRAME_BYTES` default (spec §6.6): a length greater than
 /// this is a fatal protocol error.
@@ -25,6 +25,9 @@ pub enum FrameError {
 
     #[error("malformed frame JSON: {0}")]
     Malformed(#[from] serde_json::Error),
+
+    #[error("unsupported wire protocol version {version} (expected {PROTOCOL_VERSION})")]
+    UnsupportedVersion { version: u8 },
 }
 
 /// Reads one frame: a 4-byte big-endian length, then that many bytes of
@@ -46,6 +49,9 @@ where
     let mut payload = vec![0u8; len as usize];
     reader.read_exact(&mut payload).await?;
     let frame: Frame = serde_json::from_slice(&payload)?;
+    if frame.v != PROTOCOL_VERSION {
+        return Err(FrameError::UnsupportedVersion { version: frame.v });
+    }
     Ok(frame)
 }
 

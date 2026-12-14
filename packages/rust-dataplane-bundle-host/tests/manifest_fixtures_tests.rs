@@ -1,5 +1,5 @@
 //! Golden manifest fixtures: every valid fixture under
-//! `tests/fixtures/manifests/valid/` must pass [`penguin_bundle_host::manifest::validate`],
+//! `tests/fixtures/manifests/valid/` must pass [`rust_dataplane_bundle_host::manifest::validate`],
 //! and every invalid fixture under `.../invalid/` must fail with the exact
 //! [`Reason`] its filename names — one fixture per rule number (spec
 //! §6.4.4), with a rule that reports more than one reason getting one
@@ -10,7 +10,9 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-use penguin_bundle_host::manifest::{schema::RawManifest, validate, Reason, ValidationContext};
+use rust_dataplane_bundle_host::manifest::{
+    schema::RawManifest, validate, Reason, ValidationContext,
+};
 
 const VALID_DIR: &str = "tests/fixtures/manifests/valid";
 const INVALID_DIR: &str = "tests/fixtures/manifests/invalid";
@@ -18,7 +20,7 @@ const INVALID_DIR: &str = "tests/fixtures/manifests/invalid";
 fn read_fixture(dir: &str, name: &str) -> RawManifest {
     let path = Path::new(dir).join(name);
     let source = fs::read_to_string(&path).unwrap_or_else(|err| panic!("read {path:?}: {err}"));
-    penguin_bundle_host::manifest::parse_raw_yaml(&source)
+    rust_dataplane_bundle_host::manifest::parse_raw_yaml(&source)
         .unwrap_or_else(|err| panic!("parse {path:?}: {err}"))
 }
 

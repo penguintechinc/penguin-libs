@@ -4,8 +4,6 @@
 //! internally tagged on `kind` so its fields flatten into the same JSON
 //! object as `v`/`id` rather than nesting under a `"kind"` sub-object.
 
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 
 /// The wire protocol version this crate speaks. Spec §6.6: "`v` is always
@@ -166,7 +164,7 @@ pub struct LoadBody {
     pub sidecar_key: String,
     pub capabilities: Vec<CapabilityKind>,
     pub limits: LoadLimits,
-    pub tenant_id: i32,
+    pub tenant_id: i64,
     pub community_id: i32,
 }
 
@@ -181,7 +179,7 @@ pub struct LoadBody {
 pub struct UnloadBody {
     pub app_id: String,
     pub digest: String,
-    pub tenant_id: i32,
+    pub tenant_id: i64,
     pub community_id: i32,
 }
 
@@ -312,6 +310,12 @@ pub struct ResultBody {
 /// frame because the executor answers those locally... except `context`
 /// and `clock` are still routed through the host per §7.4, so both are
 /// included here to match the full `capability` value space).
+/// `Reputation` and `Economy` are the first-class capabilities for the
+/// community reputation and economy host services. They were appended
+/// after `Context` so existing variants keep their position and wire
+/// strings; a peer built before they existed rejects `"reputation"` /
+/// `"economy"` as an unknown variant, so roll the executor and stage
+/// forward together before a bundle relies on either.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CapabilityKind {
@@ -323,6 +327,11 @@ pub enum CapabilityKind {
     Log,
     Clock,
     Context,
+    /// Declarative transport capability for service bundles (manifest
+    /// v-next); the host brokers network transport on their behalf.
+    Transport,
+    Reputation,
+    Economy,
 }
 
 /// Executor asks the stage to service a host capability call on behalf of
@@ -351,13 +360,41 @@ pub struct HostResultError {
 
 /// Stage's reply to a `host-call` (`kind: "host-result"`). Exactly one of
 /// `result`/`error` is present; both being present or absent is a
-/// malformed message the receiver should reject rather than guess at.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// malformed message rejected during deserialization.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct HostResultBody {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<HostResultError>,
+}
+
+impl<'de> Deserialize<'de> for HostResultBody {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        struct RawHostResultBody {
+            #[serde(default)]
+            result: Option<serde_json::Value>,
+            #[serde(default)]
+            error: Option<HostResultError>,
+        }
+        let raw = RawHostResultBody::deserialize(deserializer)?;
+        match (&raw.result, &raw.error) {
+            (Some(_), Some(_)) => Err(serde::de::Error::custom(
+                "host-result must not set both 'result' and 'error'",
+            )),
+            (None, None) => Err(serde::de::Error::custom(
+                "host-result must set exactly one of 'result' or 'error'",
+            )),
+            _ => Ok(Self {
+                result: raw.result,
+                error: raw.error,
+            }),
+        }
+    }
 }
 
 /// Stable error-code strings for `kind: "error"` frames (spec §6.6).
@@ -400,15 +437,18 @@ pub struct ShutdownBody {
 /// Helper so callers building a `load` frame can assemble `capabilities`
 /// from a manifest's capability set without hand-writing the enum list.
 pub fn capability_from_str(value: &str) -> Option<CapabilityKind> {
-    let table: HashMap<&str, CapabilityKind> = HashMap::from([
-        ("http", CapabilityKind::Http),
-        ("kv", CapabilityKind::Kv),
-        ("db", CapabilityKind::Db),
-        ("relay", CapabilityKind::Relay),
-        ("flags", CapabilityKind::Flags),
-        ("log", CapabilityKind::Log),
-        ("clock", CapabilityKind::Clock),
-        ("context", CapabilityKind::Context),
-    ]);
-    table.get(value).copied()
+    match value {
+        "http" => Some(CapabilityKind::Http),
+        "kv" => Some(CapabilityKind::Kv),
+        "db" => Some(CapabilityKind::Db),
+        "relay" => Some(CapabilityKind::Relay),
+        "flags" => Some(CapabilityKind::Flags),
+        "log" => Some(CapabilityKind::Log),
+        "clock" => Some(CapabilityKind::Clock),
+        "context" => Some(CapabilityKind::Context),
+        "transport" => Some(CapabilityKind::Transport),
+        "reputation" => Some(CapabilityKind::Reputation),
+        "economy" => Some(CapabilityKind::Economy),
+        _ => None,
+    }
 }

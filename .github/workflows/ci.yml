@@ -116,7 +116,7 @@ jobs:
               build-react-hooks) pkgs="react-hooks" ;;
               build-python-split) pkgs="python-crypto python-security python-http python-libs" ;;
               build-go-split) pkgs="go-logging go-common go-dal go-xdp go-numa" ;;
-              build-rust-bundle-host) pkgs="rust-bundle-host" ;;
+              build-rust-bundle-host) pkgs="rust-bundle-host rust-dataplane-bundle-host" ;;
               *) echo "::error::no package map for $job"; exit 1 ;;
             esac
             hit=false
@@ -848,7 +848,7 @@ jobs:
     container: rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
     defaults:
       run:
-        working-directory: packages/rust-bundle-host
+        working-directory: packages/rust-dataplane-bundle-host
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
         with:
