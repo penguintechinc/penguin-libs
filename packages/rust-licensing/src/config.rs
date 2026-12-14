@@ -173,8 +173,13 @@ impl LicenseConfig {
             return false;
         };
         let domain = domain.to_ascii_lowercase();
+        let domain = domain.trim_end_matches('.');
         self.bypass_domains.iter().any(|suffix| {
             let suffix = suffix.to_ascii_lowercase();
+            let suffix = suffix.trim_end_matches('.');
+            if suffix.is_empty() {
+                return false;
+            }
             domain == suffix || domain.ends_with(&format!(".{suffix}"))
         })
     }
@@ -198,6 +203,20 @@ fn require_secure_url(url: &Url, what: &str) -> Result<(), LicenseError> {
     }
 }
 
+/// Renders a URL for logs: scheme, host, port and path only — userinfo,
+/// query and fragment (which may carry credentials) are dropped.
+fn redact_url(url: &Url) -> String {
+    let mut out = format!("{}://", url.scheme());
+    if let Some(host) = url.host_str() {
+        out.push_str(host);
+    }
+    if let Some(port) = url.port() {
+        out.push_str(&format!(":{port}"));
+    }
+    out.push_str(url.path());
+    out
+}
+
 /// Masks a credential for log output: `PENG-****ABCD`. Anything short
 /// enough that a prefix plus suffix would reveal most of it is fully
 /// redacted.
@@ -219,8 +238,8 @@ impl fmt::Debug for LicenseConfig {
         f.debug_struct("LicenseConfig")
             .field("product", &self.product)
             .field("license_key", &self.license_key.as_deref().map(mask_secret))
-            .field("server_url", &self.server_url.as_str())
-            .field("posthog_host", &self.posthog_host.as_str())
+            .field("server_url", &redact_url(&self.server_url))
+            .field("posthog_host", &redact_url(&self.posthog_host))
             .field("posthog_key", &self.posthog_key.as_deref().map(mask_secret))
             .field("deployment_domain", &self.deployment_domain)
             .field("bypass_domains", &self.bypass_domains)
@@ -331,6 +350,30 @@ mod tests {
         );
         assert!(rendered.contains("PENG-****ABCD"), "bad mask: {rendered}");
         assert!(rendered.contains("phc_****alue"), "bad mask: {rendered}");
+    }
+
+    #[test]
+    fn debug_redacts_url_userinfo_and_query() {
+        let mut cfg = cfg();
+        let raw = "https://user:hunter2@license.example.com:8443/lic?token=abc#frag";
+        cfg.server_url = url(raw);
+        cfg.posthog_host = url("https://ph.example.com/?k=zzz");
+        let rendered = format!("{cfg:?}");
+        for leaked in ["hunter2", "user:", "token=abc", "frag", "k=zzz"] {
+            assert!(!rendered.contains(leaked), "{leaked} leaked: {rendered}");
+        }
+        assert!(rendered.contains("https://license.example.com:8443/lic"));
+    }
+
+    #[test]
+    fn bypass_ignores_trailing_dot_and_empty_suffix() {
+        let mut cfg = cfg().with_deployment_domain("app.penguincloud.io.");
+        assert!(cfg.domain_bypassed());
+        cfg.bypass_domains = vec![String::new(), ".".to_owned()];
+        cfg.deployment_domain = Some("anything.example.com".to_owned());
+        assert!(!cfg.domain_bypassed());
+        cfg.deployment_domain = Some(String::new());
+        assert!(!cfg.domain_bypassed());
     }
 
     #[test]

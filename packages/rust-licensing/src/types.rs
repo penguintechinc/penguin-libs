@@ -64,7 +64,7 @@ fn default_units() -> i64 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LicenseInfo {
     /// Whether the license validated successfully.
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub valid: bool,
     /// Customer display name.
     #[serde(default)]
@@ -93,6 +93,10 @@ pub struct LicenseInfo {
     /// Optional server message (e.g. failure reason).
     #[serde(default)]
     pub message: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_tier() -> Tier {
@@ -336,6 +340,15 @@ mod tests {
         let perpetual = licensed(None);
         assert!(perpetual.is_live(grace));
         assert!(perpetual.enforce_expiry(grace).feature_entitled("sso"));
+    }
+
+    #[test]
+    fn missing_valid_defaults_true_explicit_false_is_honored() {
+        let missing: LicenseInfo = serde_json::from_str("{}").expect("deserialize");
+        assert!(missing.valid);
+        let json = r#"{"valid":false}"#;
+        let explicit: LicenseInfo = serde_json::from_str(json).expect("deserialize");
+        assert!(!explicit.valid);
     }
 
     #[test]

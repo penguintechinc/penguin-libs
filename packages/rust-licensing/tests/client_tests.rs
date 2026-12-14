@@ -738,3 +738,50 @@ async fn configured_base_query_is_preserved() {
         .expect("no decide request");
     assert_eq!(decide.url.query(), Some("tenant=acme&v=3"));
 }
+
+#[tokio::test]
+async fn explicit_valid_false_is_not_overwritten() {
+    let server = MockServer::start().await;
+    let mut body = validate_body();
+    body["valid"] = serde_json::json!(false);
+    mock_validate(&server, body).await;
+
+    let client = LicenseClient::new(test_config(&server)).unwrap();
+    client.refresh().await.unwrap();
+    assert!(!client.check_feature("sso").await);
+}
+
+#[tokio::test]
+async fn redirects_are_not_followed() {
+    let server = MockServer::start().await;
+    let target = MockServer::start().await;
+    mock_validate(&target, validate_body()).await;
+    let location = format!("{}/api/v2/validate", target.uri());
+    Mock::given(method("POST"))
+        .and(path("/api/v2/validate"))
+        .respond_with(ResponseTemplate::new(302).insert_header("location", location))
+        .mount(&server)
+        .await;
+
+    let client = LicenseClient::new(test_config(&server)).unwrap();
+    assert!(client.refresh().await.is_err());
+    assert!(target.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn oversized_response_body_is_rejected() {
+    let server = MockServer::start().await;
+    let big = "x".repeat(300 * 1024);
+    let body = format!("{{\"customer\":\"{big}\"}}");
+    Mock::given(method("POST"))
+        .and(path("/api/v2/validate"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(body))
+        .mount(&server)
+        .await;
+
+    let client = LicenseClient::new(test_config(&server)).unwrap();
+    assert!(matches!(
+        client.refresh().await,
+        Err(LicenseError::Decode(_))
+    ));
+}

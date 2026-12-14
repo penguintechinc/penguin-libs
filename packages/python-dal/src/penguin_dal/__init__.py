@@ -123,6 +123,7 @@ __all__ = [
     "Page",
     # Exceptions
     "DALError",
+    "DALSecurityWarning",
     "TableNotFoundError",
     "ValidationError",
     # Protocols & options
