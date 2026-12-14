@@ -917,6 +917,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tracing",
+ "url",
  "wiremock",
 ]
 
@@ -924,14 +925,39 @@ dependencies = [
 name = "penguin-connector-kick"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "futures-util",
+ "hex",
+ "hmac",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
  "thiserror",
+ "time",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "url",
+ "wiremock",
 ]
 
 [[package]]
 name = "penguin-connector-slack"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
  "thiserror",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "url",
+ "wiremock",
 ]
 
 [[package]]
@@ -956,7 +982,14 @@ dependencies = [
 name = "penguin-connector-youtube"
 version = "0.1.0"
 dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
  "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+ "wiremock",
 ]
 
 [[package]]

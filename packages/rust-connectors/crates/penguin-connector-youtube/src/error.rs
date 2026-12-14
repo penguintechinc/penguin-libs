@@ -49,9 +49,7 @@ impl YoutubeError {
     pub fn is_retryable(&self) -> bool {
         matches!(
             self,
-            YoutubeError::Http(_)
-                | YoutubeError::RateLimited { .. }
-                | YoutubeError::ServerError(_)
+            YoutubeError::Http(_) | YoutubeError::RateLimited { .. } | YoutubeError::ServerError(_)
         )
     }
 }

@@ -201,12 +201,9 @@ pub fn verify_rsa_signature(
     signed.push(b'.');
     signed.extend_from_slice(body);
 
-    ring::signature::UnparsedPublicKey::new(
-        &ring::signature::RSA_PKCS1_2048_8192_SHA256,
-        &key_der,
-    )
-    .verify(&signed, &signature)
-    .is_ok()
+    ring::signature::UnparsedPublicKey::new(&ring::signature::RSA_PKCS1_2048_8192_SHA256, &key_der)
+        .verify(&signed, &signature)
+        .is_ok()
 }
 
 #[cfg(test)]
@@ -281,7 +278,8 @@ mod tests {
         assert!(!verify_hmac_signature(secret.as_bytes(), body, ""));
         assert!(!verify_hmac_signature(secret.as_bytes(), body, "short"));
 
-        let headers = HashMap::from([("x-kick-signature".to_string(), format!("sha256={hex_sig}"))]);
+        let headers =
+            HashMap::from([("x-kick-signature".to_string(), format!("sha256={hex_sig}"))]);
         assert!(verify_signature(secret, &headers, body));
         assert!(!verify_signature("", &headers, body));
         assert!(!verify_signature(secret, &HashMap::new(), body));
@@ -325,7 +323,12 @@ mod tests {
             Some((stale_now, DEFAULT_REPLAY_WINDOW))
         ));
         // Empty or garbage PEM fails closed.
-        for bad_key in ["", "   ", "not-a-key", "-----BEGIN PUBLIC KEY-----\n!!\n-----END PUBLIC KEY-----"] {
+        for bad_key in [
+            "",
+            "   ",
+            "not-a-key",
+            "-----BEGIN PUBLIC KEY-----\n!!\n-----END PUBLIC KEY-----",
+        ] {
             assert!(!verify_rsa_signature(bad_key, &headers, body, None));
         }
     }

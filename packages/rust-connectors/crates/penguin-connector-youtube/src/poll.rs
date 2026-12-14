@@ -327,7 +327,7 @@ impl YouTubeLiveChatReceiver {
             self.config.max_poll_interval,
         );
 
-        let messages = body
+        let messages: Vec<_> = body
             .get("items")
             .and_then(serde_json::Value::as_array)
             .map(|items| items.iter().filter_map(parse_live_chat_item).collect())
@@ -511,10 +511,8 @@ mod tests {
             .mount(&server)
             .await;
 
-        let mut cfg = LiveChatPollConfig::new(
-            YouTubeAuth::ApiKey("api-key-1".into()),
-            "Cg0KC2FiYzEyMw",
-        );
+        let mut cfg =
+            LiveChatPollConfig::new(YouTubeAuth::ApiKey("api-key-1".into()), "Cg0KC2FiYzEyMw");
         cfg.api_base = server.uri();
         let mut rx = YouTubeLiveChatReceiver::new(cfg);
 
@@ -543,6 +541,9 @@ mod tests {
             LiveChatPollConfig::new(YouTubeAuth::ApiKey("k".into()), "../bad/chat");
         bad_id_cfg.api_base = server.uri();
         let mut rx2 = YouTubeLiveChatReceiver::new(bad_id_cfg);
-        assert!(matches!(rx2.poll_once().await, Err(YoutubeError::Config(_))));
+        assert!(matches!(
+            rx2.poll_once().await,
+            Err(YoutubeError::Config(_))
+        ));
     }
 }

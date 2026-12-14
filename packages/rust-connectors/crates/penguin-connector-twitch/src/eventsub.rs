@@ -325,7 +325,13 @@ pub fn handle_webhook(
     body: &[u8],
     replay_guard: &ReplayGuard,
 ) -> WebhookOutcome {
-    handle_webhook_at(secret, headers, body, replay_guard, OffsetDateTime::now_utc())
+    handle_webhook_at(
+        secret,
+        headers,
+        body,
+        replay_guard,
+        OffsetDateTime::now_utc(),
+    )
 }
 
 /// [`handle_webhook`] with the "now" used for the replay-freshness check
@@ -558,7 +564,8 @@ mod tests {
 
     #[test]
     fn handle_webhook_notification_flow() {
-        let body = br#"{"subscription":{"type":"channel.follow"},"event":{"broadcaster_user_id":"999"}}"#;
+        let body =
+            br#"{"subscription":{"type":"channel.follow"},"event":{"broadcaster_user_id":"999"}}"#;
         let mut headers = signed_headers("m1", FIXTURE_TIMESTAMP, body);
         headers.insert(
             HEADER_MESSAGE_TYPE.to_string(),
@@ -589,7 +596,8 @@ mod tests {
 
     #[test]
     fn handle_webhook_unknown_event_type_is_ignored_not_forwarded() {
-        let body = br#"{"subscription":{"type":"channel.update"},"event":{"broadcaster_user_id":"999"}}"#;
+        let body =
+            br#"{"subscription":{"type":"channel.update"},"event":{"broadcaster_user_id":"999"}}"#;
         let mut headers = signed_headers("m1", FIXTURE_TIMESTAMP, body);
         headers.insert(
             HEADER_MESSAGE_TYPE.to_string(),

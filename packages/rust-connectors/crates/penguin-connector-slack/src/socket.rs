@@ -14,9 +14,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::error::SlackError;
-use crate::rest::{
-    build_http_client, read_capped_body, DEFAULT_API_BASE, MAX_RESPONSE_BODY_BYTES,
-};
+use crate::rest::{build_http_client, read_capped_body, DEFAULT_API_BASE, MAX_RESPONSE_BODY_BYTES};
 
 /// Default timeout for opening a Socket Mode WebSocket connection.
 pub const DEFAULT_WS_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);

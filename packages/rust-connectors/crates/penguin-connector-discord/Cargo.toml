@@ -22,7 +22,7 @@ tracing = "0.1.44"
 url = "2.5.9"
 
 [dev-dependencies]
-tokio = { version = "1.53.3", features = ["full"] }
+tokio = { version = "1.53.3", features = ["full", "test-util"] }
 wiremock = "0.6.5"
 
 [lints.rust]

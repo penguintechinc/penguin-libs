@@ -72,14 +72,12 @@ pub fn validate_resume_gateway_url(raw: &str) -> Result<url::Url, DiscordError> 
         }
     };
     let allowed = host == "gateway.discord.gg"
-        || host
-            .strip_suffix(".discord.gg")
-            .is_some_and(|prefix| {
-                !prefix.is_empty()
-                    && !prefix.starts_with('.')
-                    && !prefix.ends_with('.')
-                    && !prefix.contains("..")
-            });
+        || host.strip_suffix(".discord.gg").is_some_and(|prefix| {
+            !prefix.is_empty()
+                && !prefix.starts_with('.')
+                && !prefix.ends_with('.')
+                && !prefix.contains("..")
+        });
     if !allowed {
         return Err(DiscordError::Config(format!(
             "resume_gateway_url host '{host}' is not an allowed discord.gg gateway"
@@ -516,10 +514,13 @@ where
         );
         let identify_text =
             serde_json::to_string(&identify).map_err(|e| DiscordError::Decode(e.to_string()))?;
-        tokio::time::timeout(DEFAULT_HANDSHAKE_TIMEOUT, ws.send(Message::text(identify_text)))
-            .await
-            .map_err(|_| DiscordError::Transport("timed out sending IDENTIFY".into()))?
-            .map_err(|e| DiscordError::Transport(e.to_string()))?;
+        tokio::time::timeout(
+            DEFAULT_HANDSHAKE_TIMEOUT,
+            ws.send(Message::text(identify_text)),
+        )
+        .await
+        .map_err(|_| DiscordError::Transport("timed out sending IDENTIFY".into()))?
+        .map_err(|e| DiscordError::Transport(e.to_string()))?;
 
         let mut heartbeat_timer = tokio::time::interval_at(
             tokio::time::Instant::now() + heartbeat_interval,
@@ -587,10 +588,13 @@ where
         );
         let resume_text =
             serde_json::to_string(&resume).map_err(|e| DiscordError::Decode(e.to_string()))?;
-        tokio::time::timeout(DEFAULT_HANDSHAKE_TIMEOUT, ws.send(Message::text(resume_text)))
-            .await
-            .map_err(|_| DiscordError::Transport("timed out sending RESUME".into()))?
-            .map_err(|e| DiscordError::Transport(e.to_string()))?;
+        tokio::time::timeout(
+            DEFAULT_HANDSHAKE_TIMEOUT,
+            ws.send(Message::text(resume_text)),
+        )
+        .await
+        .map_err(|_| DiscordError::Transport("timed out sending RESUME".into()))?
+        .map_err(|e| DiscordError::Transport(e.to_string()))?;
 
         let mut heartbeat_timer = tokio::time::interval_at(
             tokio::time::Instant::now() + heartbeat_interval,
@@ -977,8 +981,7 @@ mod tests {
             Duration::from_millis(MIN_HEARTBEAT_INTERVAL_MS)
         );
 
-        let high =
-            parse_payload(r#"{"op":10,"d":{"heartbeat_interval":999_999}}"#).expect("decode");
+        let high = parse_payload(r#"{"op":10,"d":{"heartbeat_interval":999999}}"#).expect("decode");
         assert_eq!(
             parse_hello(&high).expect("clamped high"),
             Duration::from_millis(MAX_HEARTBEAT_INTERVAL_MS)
@@ -1017,7 +1020,10 @@ mod tests {
             "wss://discord.gg",
         ] {
             assert!(
-                matches!(validate_resume_gateway_url(bad), Err(DiscordError::Config(_))),
+                matches!(
+                    validate_resume_gateway_url(bad),
+                    Err(DiscordError::Config(_))
+                ),
                 "expected Config error for {bad:?}"
             );
         }
@@ -1399,11 +1405,7 @@ mod tests {
         });
 
         for _ in 0..3 {
-            let msg = session
-                .next_chat_message()
-                .await
-                .expect("ok")
-                .expect("msg");
+            let msg = session.next_chat_message().await.expect("ok").expect("msg");
             assert_eq!(msg.author_username, "bob");
         }
         server_task.await.expect("server saw heartbeat");

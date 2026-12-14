@@ -38,8 +38,8 @@ pub const EVENT_CHAT_MESSAGE: &str = "App\\Events\\ChatMessageEvent";
 /// - domain host only (no IP literals);
 /// - hostname must be a valid `*.pusher.com` subdomain (e.g. `ws-us2.pusher.com`).
 pub fn validate_pusher_url(raw: &str) -> Result<url::Url, KickError> {
-    let parsed = url::Url::parse(raw)
-        .map_err(|e| KickError::Config(format!("invalid pusher URL: {e}")))?;
+    let parsed =
+        url::Url::parse(raw).map_err(|e| KickError::Config(format!("invalid pusher URL: {e}")))?;
     if parsed.scheme() != "wss" {
         return Err(KickError::Config(format!(
             "pusher URL must use wss:// scheme, got {}",
@@ -429,18 +429,18 @@ mod tests {
             .expect("subscribe");
         assert!(format!("{session:?}").contains("4242"));
 
-        let msg = session
-            .next_chat_message()
-            .await
-            .expect("ok")
-            .expect("msg");
+        let msg = session.next_chat_message().await.expect("ok").expect("msg");
         assert_eq!(msg.id, "msg-1");
         assert_eq!(msg.chatroom_id, 4242);
         assert_eq!(msg.content, "pog");
         assert_eq!(msg.sender_id, "99");
         assert_eq!(msg.sender_username, "viewer1");
 
-        assert!(session.next_chat_message().await.expect("close ok").is_none());
+        assert!(session
+            .next_chat_message()
+            .await
+            .expect("close ok")
+            .is_none());
         server_task.await.expect("server task");
     }
 

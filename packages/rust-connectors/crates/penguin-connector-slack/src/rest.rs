@@ -251,7 +251,10 @@ mod tests {
         }
         let long = "C".repeat(65);
         for bad in ["", "C 123", "../etc", "C123\r\n", long.as_str()] {
-            assert!(matches!(validate_channel_id(bad), Err(SlackError::Config(_))));
+            assert!(matches!(
+                validate_channel_id(bad),
+                Err(SlackError::Config(_))
+            ));
         }
     }
 
@@ -315,7 +318,9 @@ mod tests {
         let sender = SlackRestSender::new(cfg_for(&server));
         let err = sender.send("C12345", "hi").await.expect_err("429");
         assert!(err.is_retryable());
-        assert!(matches!(err, SlackError::RateLimited { retry_after_seconds } if retry_after_seconds == "5"));
+        assert!(
+            matches!(err, SlackError::RateLimited { retry_after_seconds } if retry_after_seconds == "5")
+        );
 
         Mock::given(method("POST"))
             .and(path("/chat.postMessage"))

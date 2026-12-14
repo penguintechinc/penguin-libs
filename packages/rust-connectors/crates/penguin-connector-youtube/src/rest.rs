@@ -246,7 +246,14 @@ mod tests {
             assert!(validate_live_chat_id(ok).is_ok(), "{ok}");
         }
         let long = "a".repeat(257);
-        for bad in ["", "../other", "id with space", "a/b", "a\r\nb", long.as_str()] {
+        for bad in [
+            "",
+            "../other",
+            "id with space",
+            "a/b",
+            "a\r\nb",
+            long.as_str(),
+        ] {
             assert!(matches!(
                 validate_live_chat_id(bad),
                 Err(YoutubeError::Config(_))
