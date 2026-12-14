@@ -1,0 +1,27 @@
+[package]
+name = "rust-dataplane-authorise"
+description = "Pure, synchronous evidence-to-scope authorisation table for the Penguin Foundation dataplane"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license-file = "LICENSE"
+repository = "https://github.com/penguintechinc/penguin-libs"
+authors = ["Penguin Tech Inc <support@penguintech.io>"]
+publish = false
+
+[lib]
+name = "rust_dataplane_authorise"
+path = "src/lib.rs"
+
+[dependencies]
+
+[dev-dependencies]
+rstest = "0.29.1"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
