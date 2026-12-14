@@ -15,7 +15,9 @@ use http_body_util::Full;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
-use crate::codec::{decode_message, encode_message, CodecFormat, NegotiatedContentType, StreamMode};
+use crate::codec::{
+    decode_message, encode_message, CodecFormat, NegotiatedContentType, StreamMode,
+};
 use crate::envelope::Envelope;
 use crate::error::RpcError;
 
@@ -29,9 +31,7 @@ pub const HEALTH_WATCH_PROCEDURE: &str = "/prpc.health.v1.HealthService/Watch";
 pub const HEALTHZ_PATH: &str = "/healthz";
 
 /// Serving status enum matching `prpc.health.v1.ServingStatus`.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, prost::Enumeration, Serialize, Deserialize,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, prost::Enumeration, Serialize, Deserialize)]
 #[repr(i32)]
 pub enum ServingStatus {
     /// No status recorded for this service.
@@ -203,10 +203,8 @@ impl HealthService {
         let negotiated = match NegotiatedContentType::parse(content_type) {
             Ok(n) if n.mode == StreamMode::Streaming => n,
             Ok(_) => {
-                return RpcError::invalid_argument(
-                    "Watch requires streaming Connect Content-Type",
-                )
-                .into_http_response();
+                return RpcError::invalid_argument("Watch requires streaming Connect Content-Type")
+                    .into_http_response();
             }
             Err(err) => return err.into_http_response(),
         };
@@ -283,12 +281,8 @@ impl HealthService {
         } else {
             StatusCode::SERVICE_UNAVAILABLE
         };
-        let payload = encode_message(
-            &CheckResponse::new(status),
-            CodecFormat::Json,
-            1024,
-        )
-        .unwrap_or_else(|_| Bytes::from_static(b"{}"));
+        let payload = encode_message(&CheckResponse::new(status), CodecFormat::Json, 1024)
+            .unwrap_or_else(|_| Bytes::from_static(b"{}"));
 
         Response::builder()
             .status(http_status)

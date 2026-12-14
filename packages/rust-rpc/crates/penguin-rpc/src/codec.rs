@@ -57,10 +57,14 @@ impl NegotiatedContentType {
     /// case-insensitive media-type matching. Missing or unrecognized media
     /// types fail closed with `Code::InvalidArgument`.
     pub fn parse(header_value: Option<&str>) -> Result<Self, RpcError> {
-        let raw = header_value.ok_or_else(|| {
-            RpcError::invalid_argument("missing required Content-Type header")
-        })?;
-        let media_type = raw.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        let raw = header_value
+            .ok_or_else(|| RpcError::invalid_argument("missing required Content-Type header"))?;
+        let media_type = raw
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
         match media_type.as_str() {
             CONTENT_TYPE_PROTO => Ok(Self {
                 mode: StreamMode::Unary,

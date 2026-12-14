@@ -131,20 +131,60 @@ mod tests {
         let codes = [
             (Code::Canceled, "canceled", StatusCode::REQUEST_TIMEOUT),
             (Code::Unknown, "unknown", StatusCode::INTERNAL_SERVER_ERROR),
-            (Code::InvalidArgument, "invalid_argument", StatusCode::BAD_REQUEST),
-            (Code::DeadlineExceeded, "deadline_exceeded", StatusCode::GATEWAY_TIMEOUT),
+            (
+                Code::InvalidArgument,
+                "invalid_argument",
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                Code::DeadlineExceeded,
+                "deadline_exceeded",
+                StatusCode::GATEWAY_TIMEOUT,
+            ),
             (Code::NotFound, "not_found", StatusCode::NOT_FOUND),
             (Code::AlreadyExists, "already_exists", StatusCode::CONFLICT),
-            (Code::PermissionDenied, "permission_denied", StatusCode::FORBIDDEN),
-            (Code::ResourceExhausted, "resource_exhausted", StatusCode::TOO_MANY_REQUESTS),
-            (Code::FailedPrecondition, "failed_precondition", StatusCode::PRECONDITION_FAILED),
+            (
+                Code::PermissionDenied,
+                "permission_denied",
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                Code::ResourceExhausted,
+                "resource_exhausted",
+                StatusCode::TOO_MANY_REQUESTS,
+            ),
+            (
+                Code::FailedPrecondition,
+                "failed_precondition",
+                StatusCode::PRECONDITION_FAILED,
+            ),
             (Code::Aborted, "aborted", StatusCode::CONFLICT),
             (Code::OutOfRange, "out_of_range", StatusCode::BAD_REQUEST),
-            (Code::Unimplemented, "unimplemented", StatusCode::NOT_IMPLEMENTED),
-            (Code::Internal, "internal", StatusCode::INTERNAL_SERVER_ERROR),
-            (Code::Unavailable, "unavailable", StatusCode::SERVICE_UNAVAILABLE),
-            (Code::DataLoss, "data_loss", StatusCode::INTERNAL_SERVER_ERROR),
-            (Code::Unauthenticated, "unauthenticated", StatusCode::UNAUTHORIZED),
+            (
+                Code::Unimplemented,
+                "unimplemented",
+                StatusCode::NOT_IMPLEMENTED,
+            ),
+            (
+                Code::Internal,
+                "internal",
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (
+                Code::Unavailable,
+                "unavailable",
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            (
+                Code::DataLoss,
+                "data_loss",
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (
+                Code::Unauthenticated,
+                "unauthenticated",
+                StatusCode::UNAUTHORIZED,
+            ),
         ];
         for (code, wire, status) in codes {
             assert_eq!(code.as_str(), wire);
@@ -232,7 +272,12 @@ mod tests {
     #[test]
     fn content_type_negotiation_and_codec_roundtrip() {
         let cases = [
-            ("application/proto", StreamMode::Unary, CodecFormat::Proto, CONTENT_TYPE_PROTO),
+            (
+                "application/proto",
+                StreamMode::Unary,
+                CodecFormat::Proto,
+                CONTENT_TYPE_PROTO,
+            ),
             (
                 "Application/JSON; charset=utf-8",
                 StreamMode::Unary,
@@ -308,12 +353,15 @@ mod tests {
 
         let router = ServiceRouter::new()
             .mount_health(HealthChecker::new())
-            .unary("/echo.v1.EchoService/Say", |req: Request<EchoMessage>| async move {
-                let principal = req.extensions().get::<Principal>().unwrap();
-                Ok(EchoMessage {
-                    text: format!("{}:{}", principal.tenant, req.into_body().text),
-                })
-            });
+            .unary(
+                "/echo.v1.EchoService/Say",
+                |req: Request<EchoMessage>| async move {
+                    let tenant = req.extensions().get::<Principal>().unwrap().tenant.clone();
+                    Ok(EchoMessage {
+                        text: format!("{}:{}", tenant, req.into_body().text),
+                    })
+                },
+            );
 
         let mut svc = AuthLayer::new(policy).layer(router);
 
@@ -345,7 +393,13 @@ mod tests {
             .header(header::CONTENT_TYPE, CONTENT_TYPE_JSON)
             .body(Bytes::from_static(br#"{"text":"hi"}"#))
             .unwrap();
-        let resp = svc.ready().await.unwrap().call(no_tenant_req).await.unwrap();
+        let resp = svc
+            .ready()
+            .await
+            .unwrap()
+            .call(no_tenant_req)
+            .await
+            .unwrap();
         assert_eq!(resp.status(), StatusCode::FORBIDDEN);
         let err = RpcError::from_wire_json(&body_bytes(resp).await).unwrap();
         assert_eq!(err.code, Code::PermissionDenied);
@@ -456,11 +510,14 @@ mod tests {
             .with_max_message_size(64 * 1024)
             .with_health_watch_window(Duration::from_millis(20))
             .mount_health(checker.clone())
-            .unary("/echo.v1.EchoService/Unary", |req: Request<EchoMessage>| async move {
-                Ok(EchoMessage {
-                    text: format!("unary:{}", req.into_body().text),
-                })
-            })
+            .unary(
+                "/echo.v1.EchoService/Unary",
+                |req: Request<EchoMessage>| async move {
+                    Ok(EchoMessage {
+                        text: format!("unary:{}", req.into_body().text),
+                    })
+                },
+            )
             .server_stream(
                 "/echo.v1.EchoService/Stream",
                 |req: Request<EchoMessage>| async move {

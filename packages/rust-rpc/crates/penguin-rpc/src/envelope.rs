@@ -60,9 +60,7 @@ impl Envelope {
         let body = EndStreamResponse {
             error: error.cloned(),
         };
-        let payload = Bytes::from(
-            serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec()),
-        );
+        let payload = Bytes::from(serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec()));
         Self {
             flags: FLAG_END_STREAM,
             payload,

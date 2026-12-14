@@ -94,6 +94,7 @@ impl TlsConfig {
             ));
         }
 
+        #[allow(deprecated)] // ring crate intentionally pinned for this transport
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let builder = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
             .with_protocol_versions(&[&rustls::version::TLS13])
@@ -192,6 +193,7 @@ impl ClientTlsConfig {
             ));
         }
 
+        #[allow(deprecated)] // ring crate intentionally pinned for this transport
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let mut roots = RootCertStore::empty();
         for cert in &self.root_certs {

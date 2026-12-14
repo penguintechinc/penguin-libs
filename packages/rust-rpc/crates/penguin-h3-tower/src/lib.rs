@@ -117,9 +117,8 @@ mod tests {
             Err(H3Error::InvalidConfig(_))
         ));
 
-        let empty_mtls =
-            TlsConfig::new(vec![pki.server_cert.clone()], pki.server_key.clone_key())
-                .with_client_ca(vec![]);
+        let empty_mtls = TlsConfig::new(vec![pki.server_cert.clone()], pki.server_key.clone_key())
+            .with_client_ca(vec![]);
         assert!(matches!(
             empty_mtls.build_server_config(),
             Err(H3Error::InvalidConfig(_))
@@ -213,7 +212,13 @@ mod tests {
             .uri("https://localhost/tower")
             .body(Bytes::from_static(b"via-tower"))
             .unwrap();
-        let resp2 = tower_client.ready().await.unwrap().call(req2).await.unwrap();
+        let resp2 = tower_client
+            .ready()
+            .await
+            .unwrap()
+            .call(req2)
+            .await
+            .unwrap();
         assert_eq!(resp2.status(), StatusCode::OK);
         assert_eq!(resp2.body().as_ref(), b"/tower:via-tower");
 
@@ -352,11 +357,8 @@ mod tests {
     fn zero_body_limits_are_rejected() {
         let pki = generate_test_pki();
         let loopback = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
-        let server_cfg = ServerConfig::new(TlsConfig::new(
-            vec![pki.server_cert],
-            pki.server_key,
-        ))
-        .with_max_request_body_bytes(0);
+        let server_cfg = ServerConfig::new(TlsConfig::new(vec![pki.server_cert], pki.server_key))
+            .with_max_request_body_bytes(0);
         assert!(matches!(
             H3Server::bind(loopback, server_cfg),
             Err(H3Error::InvalidConfig(_))

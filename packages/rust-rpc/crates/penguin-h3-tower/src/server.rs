@@ -120,9 +120,8 @@ impl H3Server {
         let idle = quinn::IdleTimeout::try_from(config.idle_timeout)
             .map_err(|e| H3Error::InvalidConfig(e.to_string()))?;
         transport.max_idle_timeout(Some(idle));
-        transport.max_concurrent_bidi_streams(quinn::VarInt::from_u32(
-            config.max_concurrent_streams,
-        ));
+        transport
+            .max_concurrent_bidi_streams(quinn::VarInt::from_u32(config.max_concurrent_streams));
         quinn_server_cfg.transport_config(Arc::new(transport));
 
         let endpoint = quinn::Endpoint::server(quinn_server_cfg, addr)?;
@@ -151,7 +150,7 @@ impl H3Server {
         S: Service<Request<Bytes>, Response = Response<B>, Error = E> + Clone + Send + 'static,
         S::Future: Send + 'static,
         B: Body<Data = Bytes> + Unpin + Send + 'static,
-        B::Error: fmt::Display,
+        B::Error: fmt::Display + Send,
         E: fmt::Display + Send + 'static,
     {
         tokio::pin!(shutdown);
@@ -207,7 +206,7 @@ async fn handle_connection<S, B, E>(
     S: Service<Request<Bytes>, Response = Response<B>, Error = E> + Clone + Send + 'static,
     S::Future: Send + 'static,
     B: Body<Data = Bytes> + Unpin + Send + 'static,
-    B::Error: fmt::Display,
+    B::Error: fmt::Display + Send,
     E: fmt::Display + Send + 'static,
 {
     let peer_identity = extract_peer_identity(&conn);
@@ -268,10 +267,7 @@ async fn handle_request<S, B, E>(
     } {
         let remaining = chunk.remaining();
         if body_buf.len().saturating_add(remaining) > max_req_bytes {
-            warn!(
-                limit = max_req_bytes,
-                "rejecting oversized h3 request body"
-            );
+            warn!(limit = max_req_bytes, "rejecting oversized h3 request body");
             let resp = Response::builder()
                 .status(StatusCode::PAYLOAD_TOO_LARGE)
                 .body(())

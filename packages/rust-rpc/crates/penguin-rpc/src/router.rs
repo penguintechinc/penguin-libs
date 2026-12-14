@@ -91,11 +91,7 @@ impl ServiceRouter {
 
     /// Mounts a typed Connect unary procedure (supports both `application/proto`
     /// and `application/json`).
-    pub fn unary<Req, Resp, F, Fut>(
-        mut self,
-        procedure: impl Into<String>,
-        handler: F,
-    ) -> Self
+    pub fn unary<Req, Resp, F, Fut>(mut self, procedure: impl Into<String>, handler: F) -> Self
     where
         Req: Message + Default + DeserializeOwned + Send + 'static,
         Resp: Message + Serialize + Send + 'static,
@@ -132,16 +128,14 @@ impl ServiceRouter {
                 };
                 let typed_req = Request::from_parts(parts, decoded);
                 match handler(typed_req).await {
-                    Ok(resp_msg) => {
-                        match encode_message(&resp_msg, negotiated.format, max_size) {
-                            Ok(bytes) => Response::builder()
-                                .status(StatusCode::OK)
-                                .header(header::CONTENT_TYPE, negotiated.header_value())
-                                .body(Full::new(bytes))
-                                .expect("static unary response builder"),
-                            Err(err) => err.into_http_response(),
-                        }
-                    }
+                    Ok(resp_msg) => match encode_message(&resp_msg, negotiated.format, max_size) {
+                        Ok(bytes) => Response::builder()
+                            .status(StatusCode::OK)
+                            .header(header::CONTENT_TYPE, negotiated.header_value())
+                            .body(Full::new(bytes))
+                            .expect("static unary response builder"),
+                        Err(err) => err.into_http_response(),
+                    },
                     Err(err) => err.into_http_response(),
                 }
             })
@@ -288,10 +282,8 @@ impl Service<Request<Bytes>> for ServiceRouter {
                 let health = health.clone();
                 return Box::pin(async move {
                     if req.method() != Method::POST {
-                        return Ok(
-                            RpcError::invalid_argument("Connect RPC requires HTTP POST")
-                                .into_http_response(),
-                        );
+                        return Ok(RpcError::invalid_argument("Connect RPC requires HTTP POST")
+                            .into_http_response());
                     }
                     let ct = req
                         .headers()
@@ -306,10 +298,8 @@ impl Service<Request<Bytes>> for ServiceRouter {
                 let window = self.health_watch_window;
                 return Box::pin(async move {
                     if req.method() != Method::POST {
-                        return Ok(
-                            RpcError::invalid_argument("Connect RPC requires HTTP POST")
-                                .into_http_response(),
-                        );
+                        return Ok(RpcError::invalid_argument("Connect RPC requires HTTP POST")
+                            .into_http_response());
                     }
                     let ct = req
                         .headers()
