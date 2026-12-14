@@ -34,6 +34,12 @@ pub struct S3Config {
     /// Maximum bytes `get()` will buffer (`S3_MAX_OBJECT_BYTES`), default 64 MiB.
     #[serde(default = "default_max_object_bytes")]
     pub max_object_bytes: u64,
+    /// Permit plain `http://` for non-localhost endpoints (`S3_ALLOW_INSECURE_HTTP`), default false.
+    #[serde(default)]
+    pub allow_insecure_http: bool,
+    /// Request server-side encryption (AES-256 / SSE-S3) on `put()` (`S3_SSE`), default false.
+    #[serde(default)]
+    pub sse: bool,
 }
 
 impl fmt::Debug for S3Config {
@@ -48,6 +54,8 @@ impl fmt::Debug for S3Config {
             .field("force_path_style", &self.force_path_style)
             .field("bucket", &self.bucket)
             .field("max_object_bytes", &self.max_object_bytes)
+            .field("allow_insecure_http", &self.allow_insecure_http)
+            .field("sse", &self.sse)
             .finish()
     }
 }
@@ -97,8 +105,70 @@ impl S3Config {
 
     /// Extracts a config from any figment source.
     pub(crate) fn from_figment(fig: Figment) -> Result<Self, DalError> {
-        fig.extract().map_err(|e| DalError::Config(e.to_string()))
+        let cfg: Self = fig.extract().map_err(|e| DalError::Config(e.to_string()))?;
+        cfg.validate()?;
+        Ok(cfg)
     }
+
+    /// Rejects non-https endpoints on non-loopback hosts unless explicitly allowed.
+    pub fn validate(&self) -> Result<(), DalError> {
+        let Some(raw) = &self.endpoint_url else {
+            return Ok(());
+        };
+        let u = url::Url::parse(raw).map_err(|_| DalError::Config(BAD_ENDPOINT.to_owned()))?;
+        match u.scheme() {
+            "https" => Ok(()),
+            "http" => {
+                let local = match u.host() {
+                    Some(url::Host::Domain(d)) => d == "localhost",
+                    Some(url::Host::Ipv4(a)) => a.is_loopback(),
+                    Some(url::Host::Ipv6(a)) => a.is_loopback(),
+                    None => false,
+                };
+                if local || self.allow_insecure_http {
+                    Ok(())
+                } else {
+                    Err(DalError::Config(HTTPS_REQUIRED.to_owned()))
+                }
+            }
+            other => {
+                let msg = format!("unsupported S3 endpoint scheme: {other}");
+                Err(DalError::Config(msg))
+            }
+        }
+    }
+}
+
+/// Error text for a plaintext endpoint on a non-loopback host.
+const HTTPS_REQUIRED: &str =
+    "S3 endpoint_url must use https:// (set S3_ALLOW_INSECURE_HTTP=true to override)";
+
+/// Error text for an unparseable endpoint URL.
+const BAD_ENDPOINT: &str = "S3 endpoint_url is not a valid URL";
+
+/// Error text for a truncated listing that lacks a continuation token.
+const NO_TOKEN: &str = "truncated listing without continuation token";
+
+/// Maximum list pages fetched by `list()` before failing (safety cap).
+const MAX_LIST_PAGES: usize = 10_000;
+
+/// Validates an object key (`allow_empty` for list prefixes): no `..` segments,
+/// leading `/`, NUL or control characters.
+pub(crate) fn validate_key(key: &str, allow_empty: bool) -> Result<(), DalError> {
+    let bad = |why: &str| Err(DalError::Config(format!("invalid object key: {why}")));
+    if key.is_empty() {
+        return if allow_empty { Ok(()) } else { bad("empty") };
+    }
+    if key.starts_with('/') {
+        return bad("leading '/'");
+    }
+    if key.chars().any(|c| c.is_control()) {
+        return bad("control character");
+    }
+    if key.split(['/', '\\']).any(|seg| seg == "..") {
+        return bad("'..' segment");
+    }
+    Ok(())
 }
 
 /// Builds an AWS SDK S3 client honoring MinIO endpoint overrides and path-style addressing.
@@ -141,6 +211,7 @@ pub struct S3StorageStore {
     client: aws_sdk_s3::Client,
     bucket: String,
     max_object_bytes: u64,
+    sse: bool,
 }
 
 /// Accumulates body chunks while enforcing a hard byte cap.
@@ -191,7 +262,14 @@ impl S3StorageStore {
             client,
             bucket: bucket.into(),
             max_object_bytes: DEFAULT_MAX_OBJECT_BYTES,
+            sse: false,
         }
+    }
+
+    /// Enables SSE-S3 (AES-256) server-side encryption on `put()`.
+    pub fn with_sse(mut self, enabled: bool) -> Self {
+        self.sse = enabled;
+        self
     }
 
     /// Overrides the maximum number of bytes `get()` will buffer.
@@ -203,7 +281,9 @@ impl S3StorageStore {
     /// Creates a store from configuration, honoring `max_object_bytes`.
     pub async fn from_config(cfg: &S3Config) -> Self {
         let client = build_s3_client(cfg).await;
-        Self::new(client, &cfg.bucket).with_max_object_bytes(cfg.max_object_bytes)
+        Self::new(client, &cfg.bucket)
+            .with_max_object_bytes(cfg.max_object_bytes)
+            .with_sse(cfg.sse)
     }
 }
 
@@ -223,6 +303,12 @@ impl StorageStore for S3StorageStore {
         data: Bytes,
         content_type: Option<&str>,
     ) -> Result<(), DalError> {
+        validate_key(key, false)?;
+        if data.len() as u64 > self.max_object_bytes {
+            return Err(DalError::TooLarge {
+                limit: self.max_object_bytes,
+            });
+        }
         let mut req = self
             .client
             .put_object()
@@ -233,6 +319,9 @@ impl StorageStore for S3StorageStore {
         if let Some(ct) = content_type {
             req = req.content_type(ct);
         }
+        if self.sse {
+            req = req.server_side_encryption(aws_sdk_s3::types::ServerSideEncryption::Aes256);
+        }
 
         req.send()
             .await
@@ -241,6 +330,7 @@ impl StorageStore for S3StorageStore {
     }
 
     async fn get(&self, key: &str) -> Result<Bytes, DalError> {
+        validate_key(key, false)?;
         let resp = self
             .client
             .get_object()
@@ -267,6 +357,7 @@ impl StorageStore for S3StorageStore {
     }
 
     async fn delete(&self, key: &str) -> Result<(), DalError> {
+        validate_key(key, false)?;
         self.client
             .delete_object()
             .bucket(&self.bucket)
@@ -278,6 +369,7 @@ impl StorageStore for S3StorageStore {
     }
 
     async fn exists(&self, key: &str) -> Result<bool, DalError> {
+        validate_key(key, false)?;
         match self
             .client
             .head_object()
@@ -293,23 +385,34 @@ impl StorageStore for S3StorageStore {
     }
 
     async fn list(&self, prefix: &str) -> Result<Vec<String>, DalError> {
-        let resp = self
-            .client
-            .list_objects_v2()
-            .bucket(&self.bucket)
-            .prefix(prefix)
-            .send()
-            .await
-            .map_err(|e| DalError::Storage(e.to_string()))?;
-
-        let keys = resp
-            .contents
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|obj| obj.key)
-            .collect();
-
-        Ok(keys)
+        validate_key(prefix, true)?;
+        let mut keys = Vec::new();
+        let mut token: Option<String> = None;
+        for _ in 0..MAX_LIST_PAGES {
+            let mut req = self
+                .client
+                .list_objects_v2()
+                .bucket(&self.bucket)
+                .prefix(prefix);
+            if let Some(t) = &token {
+                req = req.continuation_token(t);
+            }
+            let resp = req
+                .send()
+                .await
+                .map_err(|e| DalError::Storage(e.to_string()))?;
+            let page = resp.contents.unwrap_or_default();
+            keys.extend(page.into_iter().filter_map(|o| o.key));
+            if resp.is_truncated != Some(true) {
+                return Ok(keys);
+            }
+            match resp.next_continuation_token {
+                Some(t) => token = Some(t),
+                None => return Err(DalError::Storage(NO_TOKEN.to_owned())),
+            }
+        }
+        let msg = format!("list exceeded {MAX_LIST_PAGES} pages");
+        Err(DalError::Storage(msg))
     }
 }
 
@@ -666,5 +769,81 @@ mod tests {
         })
         .await;
         assert!(store(&ep2).list("").await.expect("empty").is_empty());
+    }
+
+    #[test]
+    fn key_validation() {
+        assert!(validate_key("../x", false).is_err());
+        assert!(validate_key("a/../b", false).is_err());
+        assert!(validate_key("/abs", false).is_err());
+        assert!(validate_key("a\0b", false).is_err());
+        assert!(validate_key("a\nb", false).is_err());
+        assert!(validate_key("a\\..\\b", false).is_err());
+        assert!(validate_key("", false).is_err());
+        assert!(validate_key("a/b..c/d", false).is_ok());
+        assert!(validate_key("", true).is_ok());
+        assert!(validate_key("../", true).is_err());
+    }
+
+    #[test]
+    fn endpoint_scheme_enforced() {
+        let ok = |u: &str| {
+            let v = json!({"endpoint_url": u});
+            let res = S3Config::from_figment(Figment::new().merge(Serialized::defaults(v)));
+            res.is_ok()
+        };
+        assert!(!ok("http://minio.example.com:9000"));
+        assert!(ok("http://localhost:9000"));
+        assert!(ok("http://127.0.0.1:9000"));
+        assert!(ok("http://[::1]:9000"));
+        assert!(!ok("http://10.0.0.5:9000"));
+        assert!(ok("https://s3.example.com"));
+        assert!(!ok("ftp://x"));
+        assert!(!ok("nonsense"));
+        let v = json!({"endpoint_url": "http://minio.example.com", "allow_insecure_http": true});
+        let allowed = S3Config::from_figment(Figment::new().merge(Serialized::defaults(v)));
+        assert!(allowed.is_ok());
+    }
+
+    #[tokio::test]
+    async fn traversal_keys_rejected_and_put_capped() {
+        let s = store("http://127.0.0.1:9").with_max_object_bytes(2);
+        assert!(s.get("../etc").await.is_err());
+        assert!(s.delete("/x").await.is_err());
+        assert!(s.exists("a/../b").await.is_err());
+        assert!(s.list("..").await.is_err());
+        assert!(matches!(
+            s.put("k", Bytes::from_static(b"abc"), None).await,
+            Err(DalError::TooLarge { limit: 2 })
+        ));
+        assert!(s.put("../k", Bytes::new(), None).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn list_paginates() {
+        const LAST: &str =
+            "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>b</Key></Contents></ListBucketResult>";
+        const FIRST: &str =
+            "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>T1</NextContinuationToken><Contents><Key>a</Key></Contents></ListBucketResult>";
+        let (ep, seen) = fake_s3(|line| {
+            if line.contains("continuation-token=T1") {
+                http("200 OK", LAST)
+            } else {
+                http("200 OK", FIRST)
+            }
+        })
+        .await;
+        let keys = store(&ep).list("").await.expect("list");
+        assert_eq!(keys, vec!["a", "b"]);
+        assert_eq!(seen.lock().expect("lock").len(), 2);
+    }
+
+    #[tokio::test]
+    async fn put_sends_sse_header_when_enabled() {
+        let (ep, seen) = fake_s3(|_| http("200 OK", "")).await;
+        let s = store(&ep).with_sse(true);
+        let res = s.put("k", Bytes::from_static(b"x"), None).await;
+        assert!(res.is_ok());
+        assert_eq!(seen.lock().expect("lock").len(), 1);
     }
 }

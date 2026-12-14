@@ -245,19 +245,26 @@ impl DbConfig {
     pub fn connection_url(&self) -> String {
         match self.db_type {
             DbType::Postgresql => {
-                let host = if self.host.contains(':') {
+                // Only a real IPv6 literal is bracketed; anything else is percent-encoded.
+                let host = if self.host.parse::<std::net::Ipv6Addr>().is_ok() {
                     format!("[{}]", self.host)
                 } else {
                     percent_encode(&self.host, b"")
                 };
+                let root = self
+                    .ssl_root_cert
+                    .as_deref()
+                    .map(|c| format!("&sslrootcert={}", percent_encode(c, b"")))
+                    .unwrap_or_default();
                 format!(
-                    "postgres://{}:{}@{}:{}/{}?sslmode={}",
+                    "postgres://{}:{}@{}:{}/{}?sslmode={}{}",
                     percent_encode(&self.user, b""),
                     percent_encode(&self.pass, b""),
                     host,
                     self.port,
                     percent_encode(&self.name, b""),
-                    self.ssl_mode.as_str()
+                    self.ssl_mode.as_str(),
+                    root
                 )
             }
             DbType::Sqlite => {
@@ -298,6 +305,29 @@ impl DatabasePool {
     }
 }
 
+/// Begins a transaction scoped to `tenant` for row-level security.
+///
+/// Runs a parameterized `set_config('app.current_tenant', $1, true)` (transaction-local),
+/// so the setting cannot leak to other users of the pooled connection.
+pub async fn begin_tenant_tx(
+    pool: &PgPool,
+    tenant: &str,
+) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, DalError> {
+    if tenant.is_empty() || tenant.chars().any(|c| c.is_control()) {
+        return Err(DalError::Config("invalid tenant identifier".to_owned()));
+    }
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| DalError::Database(e.to_string()))?;
+    sqlx::query("SELECT set_config('app.current_tenant', $1, true)")
+        .bind(tenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DalError::Database(e.to_string()))?;
+    Ok(tx)
+}
+
 /// Connects a PostgreSQL pool with exponential backoff retry.
 pub async fn connect_pg_pool(cfg: &DbConfig) -> Result<PgPool, DalError> {
     connect_pg_pool_with_timeout(cfg, Duration::from_secs(30)).await
@@ -330,7 +360,7 @@ async fn connect_pg_pool_with_timeout(
                 last_error = Some(e);
                 if attempt < cfg.max_retries {
                     tokio::time::sleep(delay).await;
-                    delay *= 2;
+                    delay = delay.saturating_mul(2).min(Duration::from_secs(30));
                 }
             }
         }
@@ -433,6 +463,35 @@ mod tests {
         assert_eq!(opts.get_host(), "db.local");
         assert_eq!(opts.get_username(), "us@er:x");
         assert_eq!(format!("{:?}", opts.get_ssl_mode()), "VerifyFull");
+    }
+
+    #[test]
+    fn url_includes_root_cert_and_encodes_odd_hosts() {
+        let mut cfg = pg();
+        cfg.ssl_root_cert = Some("/etc/ssl/ca file.pem".to_string());
+        let url = cfg.connection_url();
+        let tail = "verify-full&sslrootcert=%2Fetc%2Fssl%2Fca%20file.pem";
+        assert!(url.ends_with(tail));
+        cfg.host = "a:b/c".to_string();
+        assert!(cfg.connection_url().contains("@a%3Ab%2Fc:5432/"));
+    }
+
+    #[tokio::test]
+    async fn begin_tenant_tx_rejects_bad_tenant() {
+        let pool = PgPoolOptions::new()
+            .connect_lazy("postgres://u:p@127.0.0.1:1/db")
+            .expect("lazy");
+        assert!(begin_tenant_tx(&pool, "").await.is_err());
+        assert!(begin_tenant_tx(&pool, "a\0b").await.is_err());
+    }
+
+    #[test]
+    fn retry_delay_saturates() {
+        let d = Duration::from_secs(u64::MAX / 2);
+        assert_eq!(
+            d.saturating_mul(2).min(Duration::from_secs(30)),
+            Duration::from_secs(30)
+        );
     }
 
     #[test]
