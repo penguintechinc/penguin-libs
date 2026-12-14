@@ -105,9 +105,7 @@ impl S3Config {
 
     /// Extracts a config from any figment source.
     pub(crate) fn from_figment(fig: Figment) -> Result<Self, DalError> {
-        let cfg: Self = fig
-            .extract()
-            .map_err(|e| DalError::Config(e.to_string()))?;
+        let cfg: Self = fig.extract().map_err(|e| DalError::Config(e.to_string()))?;
         cfg.validate()?;
         Ok(cfg)
     }
@@ -117,8 +115,7 @@ impl S3Config {
         let Some(raw) = &self.endpoint_url else {
             return Ok(());
         };
-        let u = url::Url::parse(raw)
-            .map_err(|_| DalError::Config(BAD_ENDPOINT.to_owned()))?;
+        let u = url::Url::parse(raw).map_err(|_| DalError::Config(BAD_ENDPOINT.to_owned()))?;
         match u.scheme() {
             "https" => Ok(()),
             "http" => {
@@ -284,7 +281,8 @@ impl S3StorageStore {
     /// Creates a store from configuration, honoring `max_object_bytes`.
     pub async fn from_config(cfg: &S3Config) -> Self {
         let client = build_s3_client(cfg).await;
-        Self::new(client, &cfg.bucket).with_max_object_bytes(cfg.max_object_bytes)
+        Self::new(client, &cfg.bucket)
+            .with_max_object_bytes(cfg.max_object_bytes)
             .with_sse(cfg.sse)
     }
 }
