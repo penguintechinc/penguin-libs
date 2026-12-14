@@ -140,7 +140,9 @@ impl KeyRing {
             if entry.is_empty() {
                 continue;
             }
-            let (kid, hexkey) = entry.split_once(':').ok_or(BindingError::MalformedKeyEntry)?;
+            let (kid, hexkey) = entry
+                .split_once(':')
+                .ok_or(BindingError::MalformedKeyEntry)?;
             if kid.is_empty() || hexkey.is_empty() {
                 return Err(BindingError::MalformedKeyEntry);
             }

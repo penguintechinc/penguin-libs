@@ -269,13 +269,15 @@ impl SpineConfig {
     /// caller building a `SpineConfig` by hand (tests, `--dev`) still gets
     /// the same guarantees.
     pub fn validate(&self) -> Result<(), SpineError> {
-        let info: redis::ConnectionInfo =
-            redis::IntoConnectionInfo::into_connection_info(self.valkey_url.as_str()).map_err(|e| {
-                SpineError::Config(format!(
-                    "invalid VALKEY_URL {:?}: {e}",
-                    redact_url_credentials(&self.valkey_url)
-                ))
-            })?;
+        let info: redis::ConnectionInfo = redis::IntoConnectionInfo::into_connection_info(
+            self.valkey_url.as_str(),
+        )
+        .map_err(|e| {
+            SpineError::Config(format!(
+                "invalid VALKEY_URL {:?}: {e}",
+                redact_url_credentials(&self.valkey_url)
+            ))
+        })?;
         if matches!(
             info.addr(),
             redis::ConnectionAddr::TcpTls { insecure: true, .. }
@@ -295,8 +297,7 @@ impl SpineConfig {
                 redact_url_credentials(&self.valkey_url)
             )));
         }
-        if self.security_transport_auth
-            && self.valkey_password.as_deref().is_none_or(str::is_empty)
+        if self.security_transport_auth && self.valkey_password.as_deref().is_none_or(str::is_empty)
         {
             return Err(SpineError::Config(
                 "security.transport.auth is enabled but VALKEY_PASSWORD/_FILE is missing or empty"
@@ -462,8 +463,8 @@ pub(crate) fn build_redis_client(cfg: &SpineConfig) -> Result<redis::Client, Spi
 }
 
 fn host_port_from_url(url: &str) -> Result<(String, u16), SpineError> {
-    let info: redis::ConnectionInfo =
-        redis::IntoConnectionInfo::into_connection_info(url).map_err(|e| {
+    let info: redis::ConnectionInfo = redis::IntoConnectionInfo::into_connection_info(url)
+        .map_err(|e| {
             SpineError::Config(format!(
                 "invalid VALKEY_URL {:?}: {e}",
                 redact_url_credentials(url)

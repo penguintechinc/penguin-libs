@@ -451,12 +451,7 @@ impl SpineClient {
                 Err(raw_field) => {
                     if let Err(e) = self
                         .dead_letter_unparseable(
-                            stage,
-                            stream,
-                            app_id,
-                            &entry.id,
-                            deliveries,
-                            &raw_field,
+                            stage, stream, app_id, &entry.id, deliveries, &raw_field,
                         )
                         .await
                     {
