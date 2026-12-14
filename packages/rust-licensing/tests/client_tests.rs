@@ -780,5 +780,8 @@ async fn oversized_response_body_is_rejected() {
         .await;
 
     let client = LicenseClient::new(test_config(&server)).unwrap();
-    assert!(matches!(client.refresh().await, Err(LicenseError::Decode(_))));
+    assert!(matches!(
+        client.refresh().await,
+        Err(LicenseError::Decode(_))
+    ));
 }
