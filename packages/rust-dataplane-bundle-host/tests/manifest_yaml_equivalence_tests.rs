@@ -765,7 +765,7 @@ fn basic_fixture_parses_and_validates_to_the_expected_manifest() {
             stages: vec!["action".into(), "process".into()],
             egress: vec![
                 ("api.spotify.com".into(), vec!["GET".into(), "POST".into()]),
-                ("*.googleapis.com".into(), all_methods),
+                ("*.youtube.com".into(), all_methods),
             ],
             data_tables: vec!["music_queue".into()],
             timeout_ms: 2000,
@@ -775,6 +775,9 @@ fn basic_fixture_parses_and_validates_to_the_expected_manifest() {
             routes_to: vec![],
             compatible_with: vec![],
             incompatible_with: vec![],
+            kind: Default::default(),
+            network: Default::default(),
+            requires: vec![],
         }
     );
 }

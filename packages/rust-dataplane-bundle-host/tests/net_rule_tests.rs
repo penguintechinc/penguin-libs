@@ -18,11 +18,7 @@ use rust_dataplane_bundle_host::net::{NetRule, NetRuleError, NetRuleKind};
     "xn--bcher-kva.example.com"
 )]
 #[case::exact_dev_tld_label("dev.example.com", NetRuleKind::Fqdn, "dev.example.com")]
-#[case::v4_mapped_canonicalised(
-    "::ffff:203.0.113.0/120",
-    NetRuleKind::Ipv4Cidr,
-    "203.0.113.0/24"
-)]
+#[case::v4_mapped_canonicalised("::ffff:203.0.113.0/120", NetRuleKind::Ipv4Cidr, "203.0.113.0/24")]
 #[case::v4_mapped_host("::ffff:203.0.113.7/128", NetRuleKind::Ipv4Cidr, "203.0.113.7/32")]
 #[case::wildcard_leftmost("*.discord.com", NetRuleKind::Wildcard, "*.discord.com")]
 #[case::wildcard_prefix_glob("cdn-*.discord.com", NetRuleKind::Wildcard, "cdn-*.discord.com")]

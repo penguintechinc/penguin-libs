@@ -23,7 +23,7 @@ stages:
 egress:
   - host: "api.spotify.com"
     methods: ["GET", "POST"]
-  - host: "*.googleapis.com"
+  - host: "*.youtube.com"
 data:
   tables:
     - music_queue

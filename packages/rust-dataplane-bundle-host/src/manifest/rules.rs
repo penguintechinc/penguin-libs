@@ -972,19 +972,8 @@ mod tests {
             );
         }
         for bad in [
-            "a.b",
-            "a.b.c.d",
-            "A.b.c",
-            "a.b.c_d",
-            "a..c",
-            "a.b.c.",
-            "",
-            "-a.b.c",
-            "a-.b.c",
-            "a.-b.c",
-            "a.b-.c",
-            "a.b.-c",
-            "a.b.c-",
+            "a.b", "a.b.c.d", "A.b.c", "a.b.c_d", "a..c", "a.b.c.", "", "-a.b.c", "a-.b.c",
+            "a.-b.c", "a.b-.c", "a.b.-c", "a.b.c-",
         ] {
             let mut raw = base_manifest();
             raw.app_id = Some(bad.to_string());
