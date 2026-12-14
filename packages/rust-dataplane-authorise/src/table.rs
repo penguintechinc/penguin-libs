@@ -433,7 +433,9 @@ impl<'a> Env<'a> {
         let Some(w) = active_windows
             .iter()
             .copied()
-            .find(|w| t.tick >= w.valid_from && t.tick <= w.valid_until && w.cadence.is_tick(t.tick))
+            .find(|w| {
+                t.tick >= w.valid_from && t.tick <= w.valid_until && w.cadence.is_tick(t.tick)
+            })
             .or_else(|| {
                 active_windows
                     .iter()
@@ -462,7 +464,11 @@ impl<'a> Env<'a> {
         let Some(tick_lo) = t.tick.checked_sub(SKEW) else {
             return deny(Rule::Eq9, "tick time overflow");
         };
-        let Some(tick_hi) = t.tick.checked_add(TICK_GRACE).and_then(|x| x.checked_add(SKEW)) else {
+        let Some(tick_hi) = t
+            .tick
+            .checked_add(TICK_GRACE)
+            .and_then(|x| x.checked_add(SKEW))
+        else {
             return deny(Rule::Eq9, "tick time overflow");
         };
         let Some(ret_hi) = w.valid_until.checked_add(self.st.window_retention) else {

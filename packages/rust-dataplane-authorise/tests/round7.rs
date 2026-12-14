@@ -2,8 +2,8 @@
 //! (AMBIGUITY-15) and per-RPC read freshness (AMBIGUITY-7). Each answer has accepts and denies.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 mod common;
-use common::*;
 use common::Expect::{Deny as No, Ok as Yes};
+use common::*;
 use rstest::rstest;
 use rust_dataplane_authorise::deny::Rule::*;
 use rust_dataplane_authorise::state::{Class, Subscription, TenantSel};

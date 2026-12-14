@@ -2,8 +2,8 @@
 //! exercised through whichever row cites it. Deny cases assert rule and reason.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 mod common;
-use common::*;
 use common::Expect::{Deny as No, Ok as Yes};
+use common::*;
 use rstest::rstest;
 use rust_dataplane_authorise::deny::Rule::*;
 use rust_dataplane_authorise::evidence::{CallerRef, Purpose};

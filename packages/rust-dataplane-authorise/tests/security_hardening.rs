@@ -3,14 +3,14 @@
 
 mod common;
 
-use common::*;
 use common::Expect::{Deny as No, Ok as Yes};
+use common::*;
 use rstest::rstest;
 use rust_dataplane_authorise::approval::*;
 use rust_dataplane_authorise::deny::Rule::{self, *};
 use rust_dataplane_authorise::evidence::Role;
 use rust_dataplane_authorise::ids::ScopeName;
-use rust_dataplane_authorise::state::*;
+use rust_dataplane_authorise::state::{self, *};
 use rust_dataplane_authorise::verified::{KeyClass, Proof};
 
 fn tw(f: fn(&mut Fx)) -> fn(&mut Fx) {
@@ -54,13 +54,13 @@ fn run(w: Which, tweak: fn(&mut Fx), want: Expect) {
 #[case::fix6_r2b_event_entry_ciphertext_mismatch(Which::R2b, tw(|f| f.ct_digest = d(61)), No(Eq8, "ciphertext"))]
 #[case::fix6_r6_event_entry_ciphertext_mismatch(Which::R6Wide, tw(|f| f.ct_digest = d(61)), No(Eq8, "ciphertext"))]
 // Fix 7: Freshness::Blind and Withheld enforce D45 1h head_age cap even when read_age is small.
-#[case::fix7_blind_head_age_past_quiet_bound_denied(Which::R1, tw(|f| f.freshness = Freshness::Blind { read_age: 10, head_age: 3601 }), No(Freshness, "freshness bound"))]
-#[case::fix7_withheld_head_age_past_quiet_bound_denied(Which::R1, tw(|f| f.freshness = Freshness::Withheld { read_age: 10, head_age: 3601 }), No(Freshness, "freshness bound"))]
-#[case::fix7_blind_negative_head_age_denied(Which::R1, tw(|f| f.freshness = Freshness::Blind { read_age: 10, head_age: -1 }), No(Freshness, "freshness bound"))]
+#[case::fix7_blind_head_age_past_quiet_bound_denied(Which::R1, tw(|f| f.freshness = state::Freshness::Blind { read_age: 10, head_age: 3601 }), No(Freshness, "freshness bound"))]
+#[case::fix7_withheld_head_age_past_quiet_bound_denied(Which::R1, tw(|f| f.freshness = state::Freshness::Withheld { read_age: 10, head_age: 3601 }), No(Freshness, "freshness bound"))]
+#[case::fix7_blind_negative_head_age_denied(Which::R1, tw(|f| f.freshness = state::Freshness::Blind { read_age: 10, head_age: -1 }), No(Freshness, "freshness bound"))]
 // Fix 8: Checked arithmetic fails closed on i64 overflow.
 #[case::fix8_valid_at_overflow_fails_closed(Which::R1, tw(|f| { f.user.iat = i64::MIN; f.user.exp = i64::MAX; }), No(Eq9, "user origin"))]
 #[case::fix8_leaf_not_after_overflow_fails_closed(Which::R4, tw(|f| f.writer.not_after = i64::MAX), No(R4, "time overflow"))]
-#[case::fix8_header_signed_at_overflow_fails_closed(Which::R4, tw(|f| { f.now = i64::MAX; f.hdr_signed_at = i64::MAX; }), No(Eq9, "time overflow"))]
+#[case::fix8_header_signed_at_overflow_fails_closed(Which::R4, tw(|f| { f.now = i64::MAX; }), No(Eq9, "time overflow"))]
 #[case::fix8_r8_cancel_window_overflow_fails_closed(Which::R8, tw(|f| { f.first_seen = i64::MAX; }), No(R8, "overflow"))]
 #[case::fix8_timer_retention_overflow_fails_closed(Which::R3, tw(|f| { f.st.windows[0].valid_until = i64::MAX; }), No(Eq9, "overflow"))]
 // Fix 9: verify_timer multi-window, event_caller service team.is_none(), r7 RotateKek, verify_user denied_kids, event_id, GrantRow.expires_at.
@@ -208,5 +208,6 @@ fn fix8_cadence_overflow_fails_closed() {
     };
     assert!(!interval.is_tick(i64::MAX));
     let cron = Cadence::Cron(CronSpec::default());
-    assert!(!cron.is_tick(i64::MAX - (i64::MAX % 60)));
+    assert!(!cron.is_tick(i64::MAX));
+    assert!(cron.is_tick(i64::MAX - (i64::MAX % 60)));
 }

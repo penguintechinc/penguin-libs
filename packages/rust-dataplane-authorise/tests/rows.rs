@@ -2,8 +2,8 @@
 //! asserts the rule AND a reason substring, so a deny for the wrong cause fails.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 mod common;
-use common::*;
 use common::Expect::{Deny as No, Ok as Yes};
+use common::*;
 use rstest::rstest;
 use rust_dataplane_authorise::deny::Rule::*;
 use rust_dataplane_authorise::evidence::{Purpose, Role};

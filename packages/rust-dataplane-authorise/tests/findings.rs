@@ -3,8 +3,8 @@
 //! 12 decision it guards.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 mod common;
-use common::*;
 use common::Expect::{Deny as No, Ok as Yes};
+use common::*;
 use rstest::rstest;
 use rust_dataplane_authorise::approval::*;
 use rust_dataplane_authorise::deny::Rule::{self, *};
@@ -233,7 +233,19 @@ fn case(
     ),
     Err(Rule::Approval)
 )]
-#[case::d60_cross_tenant_a1_lone_system_denied_during_cooling_off(case(OpClass::A1, RowScope::Tenant(tid("t1")), Approver::SystemAdmin, 1, 3, true, Relaxable::No, Some(2000)), Err(Rule::Approval))]
+#[case::d60_cross_tenant_a1_lone_system_denied_during_cooling_off(
+    case(
+        OpClass::A1,
+        RowScope::Tenant(tid("t1")),
+        Approver::SystemAdmin,
+        1,
+        3,
+        true,
+        Relaxable::No,
+        Some(2000)
+    ),
+    Err(Rule::Approval)
+)]
 fn approver_rule(#[case] c: Case, #[case] want: Result<Need, Rule>) {
     let got = approvers_needed(&c);
     match (got, want) {
