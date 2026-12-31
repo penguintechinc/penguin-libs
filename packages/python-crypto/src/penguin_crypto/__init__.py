@@ -1,10 +1,11 @@
-"""Crypto module - Modern cryptographic primitives for PenguinTech applications.
+"""Crypto module - Modern post-quantum cryptographic primitives for PenguinTech applications.
 
 Provides:
 - Symmetric encryption: AES-256-GCM
 - Key derivation: Argon2id, HKDF
-- Elliptic curve: X25519 (ECDH), Ed25519 (signatures)
-- Hybrid encryption: X25519 + AES-256-GCM
+- Post-quantum cryptography: ML-KEM-768/1024 (KEM), ML-DSA-65/87 (signatures)
+- Elliptic curve classical fallback: P-384 / P-521 (ECDH, ECDSA)
+- Hybrid encryption: versioned ML-KEM-768/1024 or P-384/P-521 + AES-256-GCM
 - Hashing: SHA-256, SHA-512, BLAKE2b, HMAC-SHA256
 - Envelope encryption (`penguin_crypto.envelope`): versioned AES-256-GCM
   field encryption, KMS DEK wrap/unwrap providers, a bounded/epoch-checked
@@ -13,23 +14,48 @@ Provides:
 
 from . import envelope
 from .ecc import (
-    ed25519_sign,
-    ed25519_verify,
-    generate_ed25519_keypair,
-    generate_x25519_keypair,
-    load_ed25519_public_key,
-    load_x25519_public_key,
+    ECCurve,
+    ecdh_exchange,
+    ecdsa_sign,
+    ecdsa_verify,
+    generate_ec_keypair,
+    load_ec_private_key,
+    load_ec_public_key,
     serialize_private_key,
     serialize_public_key,
-    x25519_exchange,
 )
 from .hashing import blake2b, hmac_sha256, sha256, sha512
-from .hybrid import hybrid_decrypt, hybrid_encrypt
+from .hybrid import (
+    HybridRecipientPrivateKey,
+    HybridRecipientPublicKey,
+    hybrid_decrypt,
+    hybrid_encrypt,
+)
 from .kdf import (
     derive_key,
     derive_key_argon2id,
     derive_key_hkdf,
     generate_salt,
+)
+from .pqc import (
+    MLDSAPrivateKey,
+    MLDSAPublicKey,
+    MLDSAVariant,
+    MLKEMPrivateKey,
+    MLKEMPublicKey,
+    MLKEMVariant,
+    generate_mldsa_keypair,
+    generate_mlkem_keypair,
+    load_mldsa_private_key,
+    load_mldsa_public_key,
+    load_mlkem_private_key,
+    load_mlkem_public_key,
+    mldsa_sign,
+    mldsa_verify,
+    mlkem_decapsulate,
+    mlkem_encapsulate,
+    serialize_pqc_private_key,
+    serialize_pqc_public_key,
 )
 from .symmetric import decrypt, encrypt, generate_key
 
@@ -44,17 +70,38 @@ __all__ = [
     "derive_key",
     "derive_key_argon2id",
     "derive_key_hkdf",
-    # ECC
-    "generate_x25519_keypair",
-    "x25519_exchange",
-    "generate_ed25519_keypair",
-    "ed25519_sign",
-    "ed25519_verify",
+    # PQC
+    "MLKEMVariant",
+    "MLDSAVariant",
+    "MLKEMPrivateKey",
+    "MLKEMPublicKey",
+    "MLDSAPrivateKey",
+    "MLDSAPublicKey",
+    "generate_mlkem_keypair",
+    "mlkem_encapsulate",
+    "mlkem_decapsulate",
+    "generate_mldsa_keypair",
+    "mldsa_sign",
+    "mldsa_verify",
+    "serialize_pqc_public_key",
+    "serialize_pqc_private_key",
+    "load_mlkem_public_key",
+    "load_mlkem_private_key",
+    "load_mldsa_public_key",
+    "load_mldsa_private_key",
+    # ECC (P-384 / P-521 classical fallback)
+    "ECCurve",
+    "generate_ec_keypair",
+    "ecdh_exchange",
+    "ecdsa_sign",
+    "ecdsa_verify",
     "serialize_public_key",
     "serialize_private_key",
-    "load_x25519_public_key",
-    "load_ed25519_public_key",
+    "load_ec_public_key",
+    "load_ec_private_key",
     # Hybrid
+    "HybridRecipientPublicKey",
+    "HybridRecipientPrivateKey",
     "hybrid_encrypt",
     "hybrid_decrypt",
     # Hashing

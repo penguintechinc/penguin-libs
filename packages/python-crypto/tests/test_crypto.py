@@ -39,6 +39,60 @@ class TestCryptoModule:
         assert penguin_crypto.__doc__ is not None
         assert "Crypto" in penguin_crypto.__doc__
 
+    def test_public_exports_include_pqc_and_exclude_legacy_ecc(self) -> None:
+        """Test __all__ exports PQC/P-384/P-521/hybrid APIs and drops X25519/Ed25519."""
+        import penguin_crypto
+
+        expected = {
+            "MLKEMVariant",
+            "MLDSAVariant",
+            "MLKEMPrivateKey",
+            "MLKEMPublicKey",
+            "MLDSAPrivateKey",
+            "MLDSAPublicKey",
+            "generate_mlkem_keypair",
+            "mlkem_encapsulate",
+            "mlkem_decapsulate",
+            "generate_mldsa_keypair",
+            "mldsa_sign",
+            "mldsa_verify",
+            "serialize_pqc_public_key",
+            "serialize_pqc_private_key",
+            "load_mlkem_public_key",
+            "load_mlkem_private_key",
+            "load_mldsa_public_key",
+            "load_mldsa_private_key",
+            "ECCurve",
+            "generate_ec_keypair",
+            "ecdh_exchange",
+            "ecdsa_sign",
+            "ecdsa_verify",
+            "serialize_public_key",
+            "serialize_private_key",
+            "load_ec_public_key",
+            "load_ec_private_key",
+            "HybridRecipientPublicKey",
+            "HybridRecipientPrivateKey",
+            "hybrid_encrypt",
+            "hybrid_decrypt",
+        }
+        assert expected.issubset(set(penguin_crypto.__all__))
+        for sym in expected:
+            assert hasattr(penguin_crypto, sym)
+
+        removed = {
+            "generate_x25519_keypair",
+            "x25519_exchange",
+            "generate_ed25519_keypair",
+            "ed25519_sign",
+            "ed25519_verify",
+            "load_x25519_public_key",
+            "load_ed25519_public_key",
+        }
+        assert removed.isdisjoint(set(penguin_crypto.__all__))
+        for sym in removed:
+            assert not hasattr(penguin_crypto, sym)
+
 
 class TestEncryption:
     """Tests for encryption utilities."""

@@ -1,165 +1,198 @@
-"""Tests for hybrid encryption (X25519 + AES-256-GCM)."""
+"""Tests for versioned hybrid encryption (ML-KEM-768/1024, P-384/P-521 + AES-256-GCM)."""
+
+from typing import Any
 
 import pytest
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, x25519
 
-from penguin_crypto.ecc import generate_x25519_keypair
+from penguin_crypto.ecc import generate_ec_keypair
 from penguin_crypto.hybrid import hybrid_decrypt, hybrid_encrypt
+from penguin_crypto.pqc import generate_mldsa_keypair, generate_mlkem_keypair
+
+
+def _make_keypair(suite: str) -> tuple[Any, Any, int, int]:
+    """Return (private_key, public_key, version_byte, kem_length) for a hybrid suite."""
+    if suite == "ML-KEM-768":
+        priv, pub = generate_mlkem_keypair("ML-KEM-768")
+        return priv, pub, 0x01, 1088
+    if suite == "ML-KEM-1024":
+        priv, pub = generate_mlkem_keypair("ML-KEM-1024")
+        return priv, pub, 0x02, 1568
+    if suite == "P-384":
+        priv, pub = generate_ec_keypair("P-384")
+        return priv, pub, 0x03, 97
+    priv, pub = generate_ec_keypair("P-521")
+    return priv, pub, 0x04, 133
+
+
+_ALL_SUITES = ["ML-KEM-768", "ML-KEM-1024", "P-384", "P-521"]
 
 
 class TestHybridEncryption:
-    """Tests for X25519 + AES-256-GCM hybrid encryption."""
+    """Tests for versioned PQC and ECC-fallback hybrid encryption."""
 
-    def test_hybrid_encrypt_decrypt_roundtrip(self) -> None:
-        """Test hybrid encrypt/decrypt roundtrip."""
-        _, recipient_public = generate_x25519_keypair()
-        plaintext = b"Secret message"
+    @pytest.mark.parametrize("suite", _ALL_SUITES)
+    def test_hybrid_roundtrip_and_wire_format(self, suite: str) -> None:
+        """Each suite encrypts with expected version byte, header size, and roundtrips."""
+        priv, pub, version, kem_len = _make_keypair(suite)
+        plaintext = b"Secret hybrid payload"
 
-        ciphertext = hybrid_encrypt(plaintext, recipient_public)
-        # Should not succeed - need the private key
-        assert ciphertext != plaintext
+        ct = hybrid_encrypt(plaintext, pub)
+        assert ct[0] == version
+        assert len(ct) == 1 + kem_len + 12 + len(plaintext) + 16
+        assert hybrid_decrypt(ct, priv) == plaintext
 
-    def test_hybrid_encrypt_decrypt_complete(self) -> None:
-        """Test complete hybrid encryption roundtrip."""
-        recipient_private, recipient_public = generate_x25519_keypair()
-        plaintext = b"Secret message"
+    @pytest.mark.parametrize("suite", _ALL_SUITES)
+    def test_hybrid_string_unicode_empty_plaintext(self, suite: str) -> None:
+        """String, Unicode, and empty plaintexts roundtrip across every suite."""
+        priv, pub, _, kem_len = _make_keypair(suite)
 
-        ciphertext = hybrid_encrypt(plaintext, recipient_public)
-        decrypted = hybrid_decrypt(ciphertext, recipient_private)
+        empty_ct = hybrid_encrypt(b"", pub)
+        assert len(empty_ct) == 1 + kem_len + 12 + 16
+        assert hybrid_decrypt(empty_ct, priv) == b""
 
-        assert decrypted == plaintext
+        text = "こんにちは世界 🌍"
+        assert hybrid_decrypt(hybrid_encrypt(text, pub), priv) == text.encode()
 
-    def test_hybrid_encrypt_with_string_input(self) -> None:
-        """Test hybrid encryption accepts string input."""
-        recipient_private, recipient_public = generate_x25519_keypair()
-        plaintext = "Secret message"
+    def test_hybrid_large_plaintext_mlkem768(self) -> None:
+        """Default ML-KEM-768 hybrid encryption handles 1 MB payloads."""
+        priv, pub = generate_mlkem_keypair("ML-KEM-768")
+        plaintext = b"x" * (1024 * 1024)
+        assert hybrid_decrypt(hybrid_encrypt(plaintext, pub), priv) == plaintext
 
-        ciphertext = hybrid_encrypt(plaintext, recipient_public)
-        decrypted = hybrid_decrypt(ciphertext, recipient_private)
+    @pytest.mark.parametrize("suite", _ALL_SUITES)
+    def test_hybrid_randomness_and_wrong_key(self, suite: str) -> None:
+        """Repeated encryptions differ and decrypting with the wrong key raises InvalidTag."""
+        _, pub, _, _ = _make_keypair(suite)
+        wrong_priv, _, _, _ = _make_keypair(suite)
 
-        assert decrypted == plaintext.encode()
-
-    def test_hybrid_encrypt_empty_plaintext(self) -> None:
-        """Test hybrid encryption with empty plaintext."""
-        recipient_private, recipient_public = generate_x25519_keypair()
-        plaintext = b""
-
-        ciphertext = hybrid_encrypt(plaintext, recipient_public)
-        decrypted = hybrid_decrypt(ciphertext, recipient_private)
-
-        assert decrypted == plaintext
-
-    def test_hybrid_encrypt_unicode_plaintext(self) -> None:
-        """Test hybrid encryption with Unicode plaintext."""
-        recipient_private, recipient_public = generate_x25519_keypair()
-        plaintext = "こんにちは世界 🌍"
-
-        ciphertext = hybrid_encrypt(plaintext, recipient_public)
-        decrypted = hybrid_decrypt(ciphertext, recipient_private)
-
-        assert decrypted == plaintext.encode()
-
-    def test_hybrid_encrypt_large_plaintext(self) -> None:
-        """Test hybrid encryption with large plaintext."""
-        recipient_private, recipient_public = generate_x25519_keypair()
-        plaintext = b"x" * (1024 * 1024)  # 1 MB
-
-        ciphertext = hybrid_encrypt(plaintext, recipient_public)
-        decrypted = hybrid_decrypt(ciphertext, recipient_private)
-
-        assert decrypted == plaintext
-
-    def test_hybrid_decrypt_wrong_private_key(self) -> None:
-        """Test hybrid decryption with wrong private key fails."""
-        _, recipient_public = generate_x25519_keypair()
-        wrong_private, _ = generate_x25519_keypair()
-        plaintext = b"Secret"
-
-        ciphertext = hybrid_encrypt(plaintext, recipient_public)
+        ct1 = hybrid_encrypt(b"same message", pub)
+        ct2 = hybrid_encrypt(b"same message", pub)
+        assert ct1 != ct2
 
         with pytest.raises(InvalidTag):
-            hybrid_decrypt(ciphertext, wrong_private)
+            hybrid_decrypt(ct1, wrong_priv)
 
-    def test_hybrid_decrypt_tampered_ciphertext(self) -> None:
-        """Test hybrid decryption fails with tampered ciphertext."""
-        recipient_private, recipient_public = generate_x25519_keypair()
-        plaintext = b"Secret"
+    @pytest.mark.parametrize("suite", _ALL_SUITES)
+    def test_hybrid_tamper_aad_nonce_ct_tag(self, suite: str) -> None:
+        """Tampering with KEM blob/AAD, nonce, ciphertext, or tag fails decryption."""
+        priv, pub, _, kem_len = _make_keypair(suite)
+        ct = hybrid_encrypt(b"authenticated payload", pub)
 
-        ciphertext = hybrid_encrypt(plaintext, recipient_public)
+        # Tampering with nonce, ciphertext, or tag must always raise InvalidTag.
+        for index in (1 + kem_len, 1 + kem_len + 12, len(ct) - 1):
+            tampered = bytearray(ct)
+            tampered[index] ^= 0xFF
+            with pytest.raises(InvalidTag):
+                hybrid_decrypt(bytes(tampered), priv)
 
-        # Tamper with ciphertext (skip ephemeral pubkey at start)
-        tampered = bytearray(ciphertext)
-        tampered[50] ^= 0xFF
-        tampered = bytes(tampered)
+        # Tampering with the KEM/ephemeral blob raises InvalidTag (ML-KEM) or ValueError
+        # if an EC uncompressed point becomes invalid during decoding.
+        expected_exc: type[Exception] | tuple[type[Exception], ...] = (
+            InvalidTag if suite.startswith("ML-KEM") else (InvalidTag, ValueError)
+        )
+        for index in (1, 1 + kem_len // 2):
+            tampered = bytearray(ct)
+            tampered[index] ^= 0xFF
+            with pytest.raises(expected_exc):
+                hybrid_decrypt(bytes(tampered), priv)
 
+    @pytest.mark.parametrize(
+        ("suite", "hkdf_info"),
+        [
+            ("ML-KEM-768", b"penguin-hybrid-mlkem768-v2"),
+            ("ML-KEM-1024", b"penguin-hybrid-mlkem1024-v2"),
+            ("P-384", b"penguin-hybrid-p384-v2"),
+            ("P-521", b"penguin-hybrid-p521-v2"),
+        ],
+    )
+    def test_hybrid_binds_header_and_kem_as_aad(self, suite: str, hkdf_info: bytes) -> None:
+        """AES-GCM fails with InvalidTag if AAD omits or alters header_and_kem."""
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        from penguin_crypto.ecc import ecdh_exchange, serialize_public_key
+        from penguin_crypto.kdf import derive_key_hkdf
+        from penguin_crypto.pqc import mlkem_encapsulate
+
+        priv, pub, version, _ = _make_keypair(suite)
+        if suite.startswith("ML-KEM"):
+            shared_secret, kem_blob = mlkem_encapsulate(pub)
+        else:
+            eph_priv, eph_pub = generate_ec_keypair("P-384" if suite == "P-384" else "P-521")
+            shared_secret = ecdh_exchange(eph_priv, pub)
+            kem_blob = serialize_public_key(eph_pub)
+
+        aes_key = derive_key_hkdf(shared_secret, salt=None, info=hkdf_info, length=32)
+        header_and_kem = bytes([version]) + kem_blob
+        nonce = b"\x11" * 12
+
+        # Encrypting with wrong AAD must fail hybrid_decrypt even with the exact same key/KEM.
+        bad_ct = header_and_kem + nonce + AESGCM(aes_key).encrypt(nonce, b"payload", None)
         with pytest.raises(InvalidTag):
-            hybrid_decrypt(tampered, recipient_private)
+            hybrid_decrypt(bad_ct, priv)
 
-    def test_hybrid_ciphertext_structure(self) -> None:
-        """Test hybrid ciphertext structure."""
-        _, recipient_public = generate_x25519_keypair()
-        plaintext = b"test"
+    def test_hybrid_tampered_version_byte_rejected(self) -> None:
+        """Changing the wire version byte fails loudly with ValueError."""
+        priv, pub = generate_mlkem_keypair("ML-KEM-768")
+        ct = bytearray(hybrid_encrypt(b"payload", pub))
+        ct[0] = 0x02
+        with pytest.raises(ValueError, match="Hybrid version mismatch"):
+            hybrid_decrypt(bytes(ct), priv)
 
-        ciphertext = hybrid_encrypt(plaintext, recipient_public)
+    def test_hybrid_mismatched_version_and_key_rejected(self) -> None:
+        """Decrypting a valid ciphertext with a key from another suite raises ValueError."""
+        _, pub_768 = generate_mlkem_keypair("ML-KEM-768")
+        priv_1024, _ = generate_mlkem_keypair("ML-KEM-1024")
+        priv_p384, _ = generate_ec_keypair("P-384")
+        priv_p521, pub_p521 = generate_ec_keypair("P-521")
 
-        # Structure: ephemeral_pubkey (32) + nonce (12) + ciphertext + tag (16)
-        # Minimum: 32 + 12 + 0 + 16 = 60 bytes
-        assert len(ciphertext) >= 60
+        ct_768 = hybrid_encrypt(b"payload", pub_768)
+        with pytest.raises(ValueError, match="Hybrid version mismatch"):
+            hybrid_decrypt(ct_768, priv_1024)
+        with pytest.raises(ValueError, match="Hybrid version mismatch"):
+            hybrid_decrypt(ct_768, priv_p384)
+        with pytest.raises(ValueError, match="Hybrid version mismatch"):
+            hybrid_decrypt(ct_768, priv_p521)
 
-    def test_hybrid_nonce_is_random(self) -> None:
-        """Test hybrid encryption uses random nonce each time."""
-        _, recipient_public = generate_x25519_keypair()
-        plaintext = b"same plaintext"
+        ct_p521 = hybrid_encrypt(b"payload", pub_p521)
+        with pytest.raises(ValueError, match="Hybrid version mismatch"):
+            hybrid_decrypt(ct_p521, priv_p384)
 
-        ciphertext1 = hybrid_encrypt(plaintext, recipient_public)
-        ciphertext2 = hybrid_encrypt(plaintext, recipient_public)
-
-        # Ciphertexts should differ (different ephemeral keypairs + nonces)
-        assert ciphertext1 != ciphertext2
-
-    def test_hybrid_decrypt_wrong_format(self) -> None:
-        """Test hybrid decryption fails with malformed ciphertext."""
-        recipient_private, _ = generate_x25519_keypair()
+    def test_hybrid_unknown_version_and_truncated_input(self) -> None:
+        """Empty, unknown-version, and truncated bundles raise ValueError."""
+        priv, pub = generate_mlkem_keypair("ML-KEM-768")
 
         with pytest.raises(ValueError, match="Ciphertext too short"):
-            hybrid_decrypt(b"short", recipient_private)
+            hybrid_decrypt(b"", priv)
 
-    def test_hybrid_different_recipients_different_secrets(self) -> None:
-        """Test each recipient gets a different shared secret."""
-        recipient1_private, recipient1_public = generate_x25519_keypair()
-        recipient2_private, recipient2_public = generate_x25519_keypair()
-        plaintext = b"message"
+        for bad_version in (0x00, 0x05, 0xFF):
+            with pytest.raises(ValueError, match="Unsupported hybrid ciphertext version"):
+                hybrid_decrypt(bytes([bad_version]) + b"\x00" * 1200, priv)
 
-        # Encrypt with same plaintext for different recipients
-        ciphertext1 = hybrid_encrypt(plaintext, recipient1_public)
-        ciphertext2 = hybrid_encrypt(plaintext, recipient2_public)
+        ct = hybrid_encrypt(b"hello", pub)
+        with pytest.raises(ValueError, match="Ciphertext too short"):
+            hybrid_decrypt(ct[:-1][: 1 + 1088 + 12 + 15], priv)
 
-        # Only the intended recipient can decrypt
-        assert hybrid_decrypt(ciphertext1, recipient1_private) == plaintext
-        with pytest.raises(InvalidTag):
-            hybrid_decrypt(ciphertext1, recipient2_private)
+    def test_hybrid_rejects_p256_x25519_ed25519_and_mldsa(self) -> None:
+        """Hybrid encrypt and decrypt reject P-256, X25519, Ed25519, and ML-DSA keys."""
+        _, pub_768 = generate_mlkem_keypair("ML-KEM-768")
+        ct_768 = hybrid_encrypt(b"hello", pub_768)
 
-        assert hybrid_decrypt(ciphertext2, recipient2_private) == plaintext
-        with pytest.raises(InvalidTag):
-            hybrid_decrypt(ciphertext2, recipient1_private)
+        p256_priv = ec.generate_private_key(ec.SECP256R1())
+        with pytest.raises(ValueError, match="Unsupported elliptic curve"):
+            hybrid_encrypt(b"hello", p256_priv.public_key())
+        with pytest.raises(ValueError, match="Unsupported elliptic curve"):
+            hybrid_decrypt(ct_768, p256_priv)
 
-    def test_hybrid_consistency(self) -> None:
-        """Test multiple encryptions with same plaintext can be decrypted."""
-        recipient_private, recipient_public = generate_x25519_keypair()
-        plaintext = b"test message"
+        x_priv = x25519.X25519PrivateKey.generate()
+        ed_priv = ed25519.Ed25519PrivateKey.generate()
+        dsa_priv, dsa_pub = generate_mldsa_keypair()
 
-        for _ in range(5):
-            ciphertext = hybrid_encrypt(plaintext, recipient_public)
-            decrypted = hybrid_decrypt(ciphertext, recipient_private)
-            assert decrypted == plaintext
+        for bad_pub in (x_priv.public_key(), ed_priv.public_key(), dsa_pub):
+            with pytest.raises(TypeError, match="Unsupported hybrid recipient public key type"):
+                hybrid_encrypt(b"hello", bad_pub)  # type: ignore[arg-type]
 
-    def test_hybrid_encrypt_with_bytes_plaintext(self) -> None:
-        """Test hybrid encryption specifically with bytes input."""
-        recipient_private, recipient_public = generate_x25519_keypair()
-        plaintext = b"bytes plaintext"
-
-        ciphertext = hybrid_encrypt(plaintext, recipient_public)
-        decrypted = hybrid_decrypt(ciphertext, recipient_private)
-
-        assert decrypted == plaintext
-        assert isinstance(decrypted, bytes)
+        for bad_priv in (x_priv, ed_priv, dsa_priv):
+            with pytest.raises(TypeError, match="Unsupported hybrid recipient private key type"):
+                hybrid_decrypt(ct_768, bad_priv)  # type: ignore[arg-type]
