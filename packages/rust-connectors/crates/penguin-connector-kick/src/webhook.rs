@@ -201,9 +201,12 @@ pub fn verify_rsa_signature(
     signed.push(b'.');
     signed.extend_from_slice(body);
 
-    ring::signature::UnparsedPublicKey::new(&ring::signature::RSA_PKCS1_2048_8192_SHA256, &key_der)
-        .verify(&signed, &signature)
-        .is_ok()
+    aws_lc_rs::signature::UnparsedPublicKey::new(
+        &aws_lc_rs::signature::RSA_PKCS1_2048_8192_SHA256,
+        &key_der,
+    )
+    .verify(&signed, &signature)
+    .is_ok()
 }
 
 #[cfg(test)]

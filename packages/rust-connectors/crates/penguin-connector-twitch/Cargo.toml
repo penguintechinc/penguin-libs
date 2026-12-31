@@ -13,6 +13,7 @@ categories = ["network-programming", "asynchronous"]
 [dependencies]
 hex = "0.4.3"
 hmac = "0.12.1"
+rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs", "prefer-post-quantum"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.10.9"
@@ -20,7 +21,7 @@ subtle = "2.6.1"
 thiserror = "2.0.20"
 time = { version = "0.3.55", default-features = false, features = ["std", "parsing"] }
 tokio = { version = "1.53.3", features = ["net", "rt", "io-util", "time", "macros", "sync"] }
-tokio-rustls = "0.26.5"
+tokio-rustls = { version = "0.26.5", default-features = false, features = ["aws_lc_rs", "logging", "tls12"] }
 tracing = "0.1.44"
 webpki-roots = "1.0.10"
 

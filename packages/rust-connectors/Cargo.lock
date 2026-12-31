@@ -29,24 +29,24 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "aws-lc-rs"
-version = "1.18.1"
+version = "1.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b281d307588d634de920874890732659e2e7672f72b5e10e81badc1a8a83621e"
+checksum = "2dbbdc8722ddc7f6da71858a981715a41419aec33c97fee383567cece1b67ba8"
 dependencies = [
  "aws-lc-sys",
+ "untrusted 0.7.1",
  "zeroize",
 ]
 
 [[package]]
 name = "aws-lc-sys"
-version = "0.45.0"
+version = "0.48.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9bff6c3b54fad79a2e60b8102caf565819711497c1f5f092f49508e2f5c31b27"
+checksum = "82ec955e13eec806cd038e664fd67b891ed5df90d973b525ce6b61464f0e2563"
 dependencies = [
  "cc",
  "cmake",
  "dunce",
- "fs_extra",
  "pkg-config",
 ]
 
@@ -310,12 +310,6 @@ checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
-
-[[package]]
-name = "fs_extra"
-version = "1.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
 
 [[package]]
 name = "futures"
@@ -907,10 +901,11 @@ dependencies = [
 
 [[package]]
 name = "penguin-connector-discord"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror",
@@ -923,14 +918,15 @@ dependencies = [
 
 [[package]]
 name = "penguin-connector-kick"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
+ "aws-lc-rs",
  "base64",
  "futures-util",
  "hex",
  "hmac",
  "reqwest",
- "ring",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
@@ -946,10 +942,11 @@ dependencies = [
 
 [[package]]
 name = "penguin-connector-slack"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror",
@@ -962,10 +959,11 @@ dependencies = [
 
 [[package]]
 name = "penguin-connector-twitch"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "hmac",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
@@ -980,9 +978,10 @@ dependencies = [
 
 [[package]]
 name = "penguin-connector-youtube"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror",
@@ -1217,7 +1216,7 @@ dependencies = [
  "cfg-if",
  "getrandom 0.2.17",
  "libc",
- "untrusted",
+ "untrusted 0.9.0",
  "windows-sys 0.52.0",
 ]
 
@@ -1309,7 +1308,7 @@ dependencies = [
  "aws-lc-rs",
  "ring",
  "rustls-pki-types",
- "untrusted",
+ "untrusted 0.9.0",
 ]
 
 [[package]]
@@ -1789,6 +1788,12 @@ name = "unicode-ident"
 version = "1.0.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d245f478577f809a851594d02313b640fb437e0bb33866753cff937863096954"
+
+[[package]]
+name = "untrusted"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a156c684c91ea7d62626509bce3cb4e1d9ed5c4d978f7b4352658f96a4c26b4a"
 
 [[package]]
 name = "untrusted"
