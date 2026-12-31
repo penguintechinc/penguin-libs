@@ -247,6 +247,9 @@ class FakeBinaryDir:
         merged["PATH"] = (
             f"{self.bin_dir}{os.pathsep}{existing_path}" if existing_path else str(self.bin_dir)
         )
+        for lib_var in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+            if lib_var not in merged and lib_var in os.environ:
+                merged[lib_var] = os.environ[lib_var]
         return merged
 
     def add_spec(self, spec: FakeBinarySpec) -> Path:

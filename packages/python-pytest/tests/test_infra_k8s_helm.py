@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -217,7 +218,11 @@ def test_render_helm_chart_via_fake_helm(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     helm_script.chmod(0o755)
-    runner = SubprocessRunner(base_env={"PATH": str(fake_bin)})
+    helm_env: dict[str, str] = {"PATH": str(fake_bin)}
+    for lib_var in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+        if lib_var in os.environ:
+            helm_env[lib_var] = os.environ[lib_var]
+    runner = SubprocessRunner(base_env=helm_env)
     out = render_helm_chart(
         tmp_path / "chart",
         values_files=[tmp_path / "beta.yaml"],

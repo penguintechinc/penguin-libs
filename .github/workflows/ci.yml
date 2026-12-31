@@ -428,35 +428,7 @@ jobs:
       - name: Security - bandit
         run: cd packages/python-pytest && bandit -r src/ -c pyproject.toml
       - name: Test
-        run: |
-          cd packages/python-pytest
-          python3 - <<'PY'
-          import subprocess, sys
-
-          def emit_failure(label: str, output: str) -> None:
-              lines = output.splitlines()
-              start = None
-              for idx, line in enumerate(lines):
-                  if "=== FAILURES ===" in line or "=== ERRORS ===" in line:
-                      start = idx
-                      break
-              snippet = lines[start:] if start is not None else lines[-40:]
-              snippet = [ln.strip() for ln in snippet if ln.strip()][-40:]
-              for i in range(0, len(snippet), 5):
-                  chunk = " | ".join(snippet[i : i + 5])
-                  print(f"::error title={label}::{chunk[:900]}")
-
-          for label, cmd in (
-              ("pytest", [sys.executable, "-m", "coverage", "run", "-m", "pytest", "tests/", "-v", "--tb=short"]),
-              ("coverage", [sys.executable, "-m", "coverage", "report", "--show-missing", "--fail-under=90"]),
-          ):
-              proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
-              sys.stdout.write(proc.stdout)
-              sys.stdout.flush()
-              if proc.returncode != 0:
-                  emit_failure(label, proc.stdout)
-                  raise SystemExit(proc.returncode)
-          PY
+        run: cd packages/python-pytest && python3 -m coverage run -m pytest tests/ -v --tb=short && python3 -m coverage report --show-missing --fail-under=90
       - name: Test (sabotage)
         run: cd packages/python-pytest && pytest -m sabotage tests/ -v
 

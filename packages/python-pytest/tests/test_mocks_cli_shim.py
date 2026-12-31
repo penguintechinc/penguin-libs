@@ -132,6 +132,9 @@ def test_cli_shim_validation_and_stopped_guards(monkeypatch: pytest.MonkeyPatch)
         assert fake_bin.start() is fake_bin
         assert fake_bin.calls() == []
         assert fake_bin.env({"SAFE": "1"})["PATH"] == str(fake_bin.bin_dir)
+        monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/python/lib")
+        assert fake_bin.env({"SAFE": "1"})["LD_LIBRARY_PATH"] == "/opt/python/lib"
+        assert fake_bin.env({"LD_LIBRARY_PATH": "/custom"})["LD_LIBRARY_PATH"] == "/custom"
 
         with pytest.raises(ValueError, match="min_count"):
             fake_bin.assert_called("gh", min_count=0)

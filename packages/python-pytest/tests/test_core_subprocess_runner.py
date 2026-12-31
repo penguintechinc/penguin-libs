@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -84,7 +85,11 @@ def test_runner_scrubs_git_env_and_prefixes_and_allowlist() -> None:
 def test_runner_executes_redacts_and_handles_timeouts(tmp_path: Path) -> None:
     """Verify real subprocess execution redacts secrets and handles timeouts."""
     secret = _fake_secret("run")
-    runner = SubprocessRunner(base_env={"PATH": "/usr/bin:/bin", "MY_TOKEN": secret})
+    base_env: dict[str, str] = {"PATH": "/usr/bin:/bin", "MY_TOKEN": secret}
+    for lib_var in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+        if lib_var in os.environ:
+            base_env[lib_var] = os.environ[lib_var]
+    runner = SubprocessRunner(base_env=base_env)
     res = runner.run(
         [
             sys.executable,

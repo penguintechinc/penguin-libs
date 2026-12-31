@@ -81,3 +81,28 @@ def test_tcp_validation_and_stopped_guards() -> None:
             server.set_delay(float("inf"))
         with pytest.raises(ValueError, match="finite and >= 0"):
             server.set_delay(True)
+
+        # Exercise _TcpServerState.replace for both in-place updates and fallback appends.
+        from penguin_pytest.mocks.tcp_server import TcpExchange
+
+        old_ex = TcpExchange(
+            peer=("127.0.0.1", 1),
+            received=b"a",
+            sent=b"b",
+            disconnected=False,
+            timestamp=1.0,
+        )
+        new_ex = TcpExchange(
+            peer=("127.0.0.1", 1),
+            received=b"a",
+            sent=b"",
+            disconnected=True,
+            timestamp=1.0,
+        )
+        server._state.record(old_ex)
+        server._state.replace(old_ex, new_ex)
+        assert server.exchanges == [new_ex]
+
+        server.reset()
+        server._state.replace(old_ex, new_ex)
+        assert server.exchanges == [new_ex]
