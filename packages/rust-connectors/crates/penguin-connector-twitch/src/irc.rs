@@ -452,13 +452,17 @@ impl AsyncWrite for IrcStream {
     }
 }
 
-fn build_tls_connector() -> TlsConnector {
+fn build_tls_connector() -> Result<TlsConnector, TwitchError> {
     let mut root_store = RootCertStore::empty();
     root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = ClientConfig::builder()
-        .with_root_certificates(root_store)
-        .with_no_client_auth();
-    TlsConnector::from(Arc::new(config))
+    let config = ClientConfig::builder_with_provider(Arc::new(
+        tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|e| TwitchError::Connection(e.to_string()))?
+    .with_root_certificates(root_store)
+    .with_no_client_auth();
+    Ok(TlsConnector::from(Arc::new(config)))
 }
 
 /// Open a real TCP (optionally TLS-wrapped) connection to `cfg.host:cfg.port`
@@ -480,7 +484,7 @@ pub async fn connect(cfg: &IrcConfig) -> Result<IrcConnection<IrcStream>, Twitch
     .map_err(|e| TwitchError::Connection(e.to_string()))?;
 
     let stream = if cfg.use_tls {
-        let connector = build_tls_connector();
+        let connector = build_tls_connector()?;
         let server_name = ServerName::try_from(cfg.host.clone()).map_err(|e| {
             TwitchError::Config(format!("invalid TLS server name '{}': {e}", cfg.host))
         })?;
@@ -1017,6 +1021,15 @@ subscriber=1;user-id=1337 :ronni!ronni@ronni.tmi.twitch.tv PRIVMSG #dallas :Kapp
             .expect_err("non-TLS peer should fail the TLS handshake");
         assert!(matches!(err, TwitchError::Connection(_)));
         server_task.await.expect("server task should not panic");
+    }
+
+    #[test]
+    fn tls_connector_uses_aws_lc_rs_with_hybrid_pqc_first() {
+        assert!(build_tls_connector().is_ok());
+        assert_eq!(
+            tokio_rustls::rustls::crypto::aws_lc_rs::default_provider().kx_groups[0].name(),
+            tokio_rustls::rustls::NamedGroup::X25519MLKEM768
+        );
     }
 }
 
