@@ -1,8 +1,9 @@
-//! JWT verification: the elliptic-curve family (`ES256`/`ES384`/`ES512`/
-//! `EdDSA`) — primary and preferred — plus `RS256` (RSA, 4096-bit
-//! minimum), accepted only as a legacy backup. See the crate root doc for
-//! the full algorithm policy and why no bundled multi-algorithm JWT crate
-//! is used.
+//! JWT verification: `ES384` (P-384) and `ES512` (P-521) — primary and
+//! preferred — plus `RS256` (RSA, 4096-bit minimum), accepted only as a
+//! legacy backup. `ES256` (P-256), `EdDSA` (Ed25519), every HMAC variant
+//! (`HS256`/`HS384`/`HS512`), and `alg: none` are rejected unconditionally.
+//! See the crate root doc for the full algorithm policy, why no bundled
+//! multi-algorithm JWT crate is used, and the ML-DSA roadmap.
 
 use p521::ecdsa::signature::Verifier as _;
 
@@ -11,9 +12,10 @@ use crate::error::AaaError;
 use crate::key::{DetectedKey, detect};
 use crate::token::{Header, MAX_TOKEN_BYTES, b64url_decode};
 
-/// Verifies a JWT signed with one of five accepted algorithms and returns
-/// the decoded [`Claims`]. Every other algorithm — every HMAC variant
-/// (`HS256`/`HS384`/`HS512`) and `alg: none` — is rejected.
+/// Verifies a JWT signed with one of three accepted algorithms (`ES384`,
+/// `ES512`, or legacy 4096-bit `RS256`) and returns the decoded
+/// [`Claims`]. `ES256` (P-256), `EdDSA` (Ed25519), every HMAC variant
+/// (`HS256`/`HS384`/`HS512`), and `alg: none` are rejected.
 ///
 /// A verifier is built from exactly one public key, and the accepted
 /// algorithm is *derived from that key's own type* (EC curve or RSA),
@@ -23,7 +25,7 @@ use crate::token::{Header, MAX_TOKEN_BYTES, b64url_decode};
 /// for a relabeled token, and a token's declared `alg` must match what the
 /// key cryptographically is before signature verification is even
 /// attempted.
-pub struct Es256Verifier {
+pub struct JwtVerifier {
     key: VerifyKey,
     expected_audience: String,
     expected_issuer: String,
@@ -39,10 +41,10 @@ const MAX_TOKEN_LIFETIME_SECS: i64 = 86_400;
 /// so a stale token cannot be replayed long after it should have died.
 const CLOCK_SKEW_LEEWAY_SECS: i64 = 60;
 
-/// Builder for [`Es256Verifier`]. `audience` and `issuer` are mandatory:
-/// [`Es256VerifierBuilder::build`] fails if either is unset, so a verifier
+/// Builder for [`JwtVerifier`]. `audience` and `issuer` are mandatory:
+/// [`JwtVerifierBuilder::build`] fails if either is unset, so a verifier
 /// that would accept tokens minted for any service cannot be constructed.
-pub struct Es256VerifierBuilder {
+pub struct JwtVerifierBuilder {
     public_key_pem: Vec<u8>,
     audience: Option<String>,
     issuer: Option<String>,
@@ -51,9 +53,9 @@ pub struct Es256VerifierBuilder {
 }
 
 // Manual `Debug`: never print key material.
-impl std::fmt::Debug for Es256VerifierBuilder {
+impl std::fmt::Debug for JwtVerifierBuilder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Es256VerifierBuilder")
+        f.debug_struct("JwtVerifierBuilder")
             .field("audience", &self.audience)
             .field("issuer", &self.issuer)
             .field("require_tenant", &self.require_tenant)
@@ -61,35 +63,31 @@ impl std::fmt::Debug for Es256VerifierBuilder {
     }
 }
 
-/// The verification backend for one detected key type. `ring` covers
-/// ES256 (P-256), ES384 (P-384), EdDSA (Ed25519), and RS256 (RSA,
-/// PKCS#1-v1.5-SHA256) — none of which pull in the `rsa` crate or any
-/// other RUSTSEC-flagged dependency. `ring` has no P-521 support at all,
-/// so ES512 is verified via the `p521` crate directly instead.
+/// The verification backend for one detected key type. `aws-lc-rs` covers
+/// `ES384` (P-384) and `RS256` (RSA, PKCS#1-v1.5-SHA256) with no `rsa`
+/// crate or `ring` dependency; `p521` covers `ES512` (P-521).
 enum VerifyKey {
-    /// ES256: raw uncompressed SEC1 P-256 point.
-    Es256(Vec<u8>),
     /// ES384: raw uncompressed SEC1 P-384 point.
     Es384(Vec<u8>),
-    /// ES512: parsed P-521 verifying key (`ring` can't do this one).
+    /// ES512: parsed P-521 verifying key.
     Es512(p521::ecdsa::VerifyingKey),
-    /// EdDSA: raw 32-byte Ed25519 point.
-    EdDsa(Vec<u8>),
     /// RS256 (legacy backup): raw PKCS#1 `RSAPublicKey` DER, already
     /// confirmed >= the crate's RSA minimum modulus size (4096 bits).
     Rs256(Vec<u8>),
 }
 
-// `Es256Verifier`'s own `Debug` below never delegates to `key` (there's no
+// `JwtVerifier`'s own `Debug` below never delegates to `key` (there's no
 // value in exposing key bytes even through a derived `Debug`), so
 // `VerifyKey` itself doesn't need one.
-impl std::fmt::Debug for Es256Verifier {
+impl std::fmt::Debug for JwtVerifier {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Es256Verifier").finish_non_exhaustive()
+        f.debug_struct("JwtVerifier")
+            .field("algorithm", &self.algorithm())
+            .finish_non_exhaustive()
     }
 }
 
-impl Es256VerifierBuilder {
+impl JwtVerifierBuilder {
     /// Requires the token's `aud` claim to equal `audience` (mandatory).
     #[must_use]
     pub fn audience(mut self, audience: &str) -> Self {
@@ -121,8 +119,9 @@ impl Es256VerifierBuilder {
 
     /// Parses the key and produces the verifier. Fails with
     /// [`AaaError::Config`] when `audience` or `issuer` is unset or empty,
-    /// and with [`AaaError::InvalidKey`] for unusable key material.
-    pub fn build(self) -> Result<Es256Verifier, AaaError> {
+    /// and with [`AaaError::InvalidKey`] for unusable or blocked key
+    /// material (including P-256, Ed25519, and RSA under 4096 bits).
+    pub fn build(self) -> Result<JwtVerifier, AaaError> {
         let audience = self.audience.filter(|a| !a.is_empty()).ok_or_else(|| {
             AaaError::Config("audience is required and must be non-empty".to_string())
         })?;
@@ -132,17 +131,15 @@ impl Es256VerifierBuilder {
         let pem_str = std::str::from_utf8(&self.public_key_pem)
             .map_err(|e| AaaError::InvalidKey(e.to_string()))?;
         let key = match detect(pem_str)? {
-            DetectedKey::Es256(raw) => VerifyKey::Es256(raw),
             DetectedKey::Es384(raw) => VerifyKey::Es384(raw),
             DetectedKey::Es512(raw) => {
                 let verifying_key = p521::ecdsa::VerifyingKey::from_sec1_bytes(&raw)
                     .map_err(|e| AaaError::InvalidKey(e.to_string()))?;
                 VerifyKey::Es512(verifying_key)
             }
-            DetectedKey::EdDsa(raw) => VerifyKey::EdDsa(raw),
             DetectedKey::Rs256(raw) => VerifyKey::Rs256(raw),
         };
-        Ok(Es256Verifier {
+        Ok(JwtVerifier {
             key,
             expected_audience: audience,
             expected_issuer: issuer,
@@ -152,13 +149,13 @@ impl Es256VerifierBuilder {
     }
 }
 
-impl Es256Verifier {
+impl JwtVerifier {
     /// Starts a builder from an SPKI-wrapped public key PEM
-    /// (`-----BEGIN PUBLIC KEY-----`). Call [`Es256VerifierBuilder::audience`]
-    /// and [`Es256VerifierBuilder::issuer`], then [`Es256VerifierBuilder::build`].
+    /// (`-----BEGIN PUBLIC KEY-----`). Call [`JwtVerifierBuilder::audience`]
+    /// and [`JwtVerifierBuilder::issuer`], then [`JwtVerifierBuilder::build`].
     #[must_use]
-    pub fn builder(public_key_pem: &[u8]) -> Es256VerifierBuilder {
-        Es256VerifierBuilder {
+    pub fn builder(public_key_pem: &[u8]) -> JwtVerifierBuilder {
+        JwtVerifierBuilder {
             public_key_pem: public_key_pem.to_vec(),
             audience: None,
             issuer: None,
@@ -167,13 +164,13 @@ impl Es256Verifier {
         }
     }
 
-    /// The one JWS `alg` string this verifier's key accepts.
-    fn expected_alg(&self) -> &'static str {
+    /// Returns the single JWS `alg` identifier (`"ES384"`, `"ES512"`, or
+    /// `"RS256"`) derived from this verifier's public key.
+    #[must_use]
+    pub fn algorithm(&self) -> &'static str {
         match &self.key {
-            VerifyKey::Es256(_) => "ES256",
             VerifyKey::Es384(_) => "ES384",
             VerifyKey::Es512(_) => "ES512",
-            VerifyKey::EdDsa(_) => "EdDSA",
             VerifyKey::Rs256(_) => "RS256",
         }
     }
@@ -184,25 +181,14 @@ impl Es256Verifier {
     /// opaque error string; see [`AaaError::Verification`].
     fn verify_signature(&self, signing_input: &str, sig_bytes: &[u8]) -> Result<(), String> {
         match &self.key {
-            VerifyKey::Es256(raw) => ring::signature::UnparsedPublicKey::new(
-                &ring::signature::ECDSA_P256_SHA256_FIXED,
+            VerifyKey::Es384(raw) => aws_lc_rs::signature::UnparsedPublicKey::new(
+                &aws_lc_rs::signature::ECDSA_P384_SHA384_FIXED,
                 raw,
             )
             .verify(signing_input.as_bytes(), sig_bytes)
             .map_err(|e| e.to_string()),
-            VerifyKey::Es384(raw) => ring::signature::UnparsedPublicKey::new(
-                &ring::signature::ECDSA_P384_SHA384_FIXED,
-                raw,
-            )
-            .verify(signing_input.as_bytes(), sig_bytes)
-            .map_err(|e| e.to_string()),
-            VerifyKey::EdDsa(raw) => {
-                ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, raw)
-                    .verify(signing_input.as_bytes(), sig_bytes)
-                    .map_err(|e| e.to_string())
-            }
-            VerifyKey::Rs256(raw) => ring::signature::UnparsedPublicKey::new(
-                &ring::signature::RSA_PKCS1_2048_8192_SHA256,
+            VerifyKey::Rs256(raw) => aws_lc_rs::signature::UnparsedPublicKey::new(
+                &aws_lc_rs::signature::RSA_PKCS1_2048_8192_SHA256,
                 raw,
             )
             .verify(signing_input.as_bytes(), sig_bytes)
@@ -217,10 +203,10 @@ impl Es256Verifier {
         }
     }
 
-    /// Verifies structure, `alg`, signature, expiration, and (if
-    /// configured) audience/issuer, returning the decoded [`Claims`] on
-    /// success. Every failure mode collapses to [`AaaError::Verification`]
-    /// — see that variant's docs.
+    /// Verifies structure, `alg`, signature, expiration, and
+    /// audience/issuer, returning the decoded [`Claims`] on success. Every
+    /// failure mode collapses to [`AaaError::Verification`] — see that
+    /// variant's docs.
     pub fn verify(&self, token: &str) -> Result<Claims, AaaError> {
         if token.len() > MAX_TOKEN_BYTES {
             return Err(AaaError::Verification("token too large".to_string()));
@@ -257,11 +243,11 @@ impl Es256Verifier {
                 return Err(AaaError::Verification("unexpected token type".to_string()));
             }
         }
-        if header.alg != self.expected_alg() {
+        let expected_alg = self.algorithm();
+        if header.alg != expected_alg {
             // Fixed text: the header `alg` is untrusted and must never be echoed.
             return Err(AaaError::Verification(format!(
-                "algorithm does not match this verifier's key (expects {})",
-                self.expected_alg()
+                "algorithm does not match this verifier's key (expects {expected_alg})"
             )));
         }
 
@@ -327,3 +313,15 @@ impl Es256Verifier {
         Ok(claims)
     }
 }
+
+/// Deprecated compatibility alias for [`JwtVerifier`].
+#[deprecated(
+    note = "renamed to JwtVerifier; P-256/ES256 and Ed25519/EdDSA are blocked — use P-384 (ES384), P-521 (ES512), or RSA-4096 (RS256)"
+)]
+pub type Es256Verifier = JwtVerifier;
+
+/// Deprecated compatibility alias for [`JwtVerifierBuilder`].
+#[deprecated(
+    note = "renamed to JwtVerifierBuilder; P-256/ES256 and Ed25519/EdDSA are blocked — use P-384 (ES384), P-521 (ES512), or RSA-4096 (RS256)"
+)]
+pub type Es256VerifierBuilder = JwtVerifierBuilder;

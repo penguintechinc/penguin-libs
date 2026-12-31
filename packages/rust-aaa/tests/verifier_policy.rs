@@ -5,30 +5,30 @@
 //! and clock-skew leeway is limited to 60 seconds. S-12: a header `alg`
 //! from an untrusted token is never echoed into error text.
 //!
-//! Tokens are signed with throwaway keys generated per test, never fixed
-//! key material.
+//! Tokens are signed with throwaway P-384 keys generated per test, never
+//! fixed key material.
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use p256::ecdsa::signature::Signer as _;
-use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
-use p256::pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey, LineEnding};
-use penguin_aaa::{AaaError, Claims, Es256Signer, Es256Verifier};
+use p384::ecdsa::signature::Signer as _;
+use p384::ecdsa::{Signature, SigningKey, VerifyingKey};
+use p384::pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey, LineEnding};
+use penguin_aaa::{AaaError, Claims, JwtSigner, JwtVerifier};
 
 const AUD: &str = "hub-api";
 const ISS: &str = "auth.penguintech.io";
 const DAY: i64 = 86_400;
 
-/// Fresh P-256 keypair as (PKCS#8 private PEM, SPKI public PEM).
+/// Fresh P-384 keypair as (PKCS#8 private PEM, SPKI public PEM).
 fn keypair() -> (String, String) {
     let signing_key = loop {
-        if let Ok(key) = SigningKey::from_slice(&os_random_32()) {
+        if let Ok(key) = SigningKey::from_slice(&os_random_48()) {
             break key;
         }
     };
     let private_pem = signing_key
         .to_pkcs8_pem(LineEnding::LF)
-        .expect("PKCS#8 encoding of a fresh P-256 key must succeed")
+        .expect("PKCS#8 encoding of a fresh P-384 key must succeed")
         .to_string();
     let public_pem = VerifyingKey::from(&signing_key)
         .to_public_key_pem(LineEnding::LF)
@@ -36,9 +36,9 @@ fn keypair() -> (String, String) {
     (private_pem, public_pem)
 }
 
-/// 32 random bytes from the OS RNG (test-only key material source).
-fn os_random_32() -> [u8; 32] {
-    let mut bytes = [0u8; 32];
+/// 48 random bytes from the OS RNG (test-only key material source).
+fn os_random_48() -> [u8; 48] {
+    let mut bytes = [0u8; 48];
     getrandom::fill(&mut bytes).expect("the OS RNG must be available to tests");
     bytes
 }
@@ -59,7 +59,7 @@ fn claims(iat: i64, exp: i64) -> Claims {
 /// Signs `claims` with a fresh key and returns (token, public PEM).
 fn sign(claims: &Claims) -> (String, String) {
     let (private_pem, public_pem) = keypair();
-    let signer = Es256Signer::from_ec_pem(private_pem.as_bytes())
+    let signer = JwtSigner::from_ec_pem(private_pem.as_bytes())
         .expect("a freshly generated PKCS#8 key must build a signer");
     let token = signer
         .sign(claims)
@@ -68,8 +68,8 @@ fn sign(claims: &Claims) -> (String, String) {
 }
 
 /// Verifier pinned to the audience and issuer every test token uses.
-fn pinned(public_pem: &str) -> Es256Verifier {
-    Es256Verifier::builder(public_pem.as_bytes())
+fn pinned(public_pem: &str) -> JwtVerifier {
+    JwtVerifier::builder(public_pem.as_bytes())
         .audience(AUD)
         .issuer(ISS)
         .build()
@@ -96,7 +96,7 @@ fn sign_raw(private_pem: &str, header_json: &str, payload_json: &str) -> String 
 #[test]
 fn builder_without_audience_is_a_construction_error() {
     let (_, public_pem) = keypair();
-    let err = Es256Verifier::builder(public_pem.as_bytes())
+    let err = JwtVerifier::builder(public_pem.as_bytes())
         .issuer(ISS)
         .build()
         .expect_err("a verifier with no audience pin must not build");
@@ -107,7 +107,7 @@ fn builder_without_audience_is_a_construction_error() {
 #[test]
 fn builder_without_issuer_is_a_construction_error() {
     let (_, public_pem) = keypair();
-    let err = Es256Verifier::builder(public_pem.as_bytes())
+    let err = JwtVerifier::builder(public_pem.as_bytes())
         .audience(AUD)
         .build()
         .expect_err("a verifier with no issuer pin must not build");
@@ -117,7 +117,7 @@ fn builder_without_issuer_is_a_construction_error() {
 
 #[test]
 fn builder_with_garbage_key_still_reports_invalid_key() {
-    let err = Es256Verifier::builder(b"not a real key")
+    let err = JwtVerifier::builder(b"not a real key")
         .audience(AUD)
         .issuer(ISS)
         .build()
@@ -202,7 +202,7 @@ fn missing_exp_is_rejected() {
     let t = now();
     let token = sign_raw(
         &private_pem,
-        r#"{"alg":"ES256","typ":"JWT"}"#,
+        r#"{"alg":"ES384","typ":"JWT"}"#,
         &format!(r#"{{"sub":"u","iss":"{ISS}","aud":"{AUD}","iat":{t},"scope":"x"}}"#),
     );
     assert!(pinned(&public_pem).verify(&token).is_err());
@@ -257,8 +257,6 @@ fn untrusted_alg_is_not_echoed_into_error_text() {
 
 #[test]
 fn far_future_iat_with_valid_lifetime_is_rejected() {
-    // Regression: iat = now + 10y, exp = iat + 1h passed the lifetime cap
-    // and the exp check because iat was never bounded against now.
     let iat = now() + 10 * 365 * DAY;
     let (token, public_pem) = sign(&claims(iat, iat + 3_600));
     let err = pinned(&public_pem)
@@ -291,7 +289,7 @@ fn missing_iat_is_rejected() {
         r#"{{"sub":"u","iss":"{ISS}","aud":"{AUD}","exp":{},"scope":"test:run"}}"#,
         now() + 3_600
     );
-    let token = sign_raw(&private_pem, r#"{"alg":"ES256","typ":"JWT"}"#, &payload);
+    let token = sign_raw(&private_pem, r#"{"alg":"ES384","typ":"JWT"}"#, &payload);
     assert!(pinned(&public_pem).verify(&token).is_err());
 }
 
@@ -307,7 +305,7 @@ fn crit_header_is_rejected() {
     let (private_pem, public_pem) = keypair();
     let token = sign_raw(
         &private_pem,
-        r#"{"alg":"ES256","typ":"JWT","crit":["exp"]}"#,
+        r#"{"alg":"ES384","typ":"JWT","crit":["exp"]}"#,
         &raw_payload(now(), ""),
     );
     assert!(pinned(&public_pem).verify(&token).is_err());
@@ -318,15 +316,15 @@ fn typ_policy() {
     let (private_pem, public_pem) = keypair();
     let p = raw_payload(now(), "");
     let accepted = [
-        r#"{"alg":"ES256","typ":"JWT"}"#,
-        r#"{"alg":"ES256","typ":"at+jwt"}"#,
-        r#"{"alg":"ES256"}"#,
+        r#"{"alg":"ES384","typ":"JWT"}"#,
+        r#"{"alg":"ES384","typ":"at+jwt"}"#,
+        r#"{"alg":"ES384"}"#,
     ];
     for header in accepted {
         let token = sign_raw(&private_pem, header, &p);
         assert!(pinned(&public_pem).verify(&token).is_ok(), "{header}");
     }
-    let bad = sign_raw(&private_pem, r#"{"alg":"ES256","typ":"evil"}"#, &p);
+    let bad = sign_raw(&private_pem, r#"{"alg":"ES384","typ":"evil"}"#, &p);
     assert!(pinned(&public_pem).verify(&bad).is_err());
 }
 
@@ -342,7 +340,7 @@ fn oversized_token_is_rejected() {
 fn require_tenant_option() {
     let t = now();
     let (token, public_pem) = sign(&claims(t, t + 3600));
-    let strict = Es256Verifier::builder(public_pem.as_bytes())
+    let strict = JwtVerifier::builder(public_pem.as_bytes())
         .audience(AUD)
         .issuer(ISS)
         .require_tenant()
@@ -355,9 +353,9 @@ fn require_tenant_option() {
         ..claims(t, t + 3600)
     };
     let (private_pem, public_pem2) = keypair();
-    let signer = Es256Signer::from_ec_pem(private_pem.as_bytes()).expect("signer");
+    let signer = JwtSigner::from_ec_pem(private_pem.as_bytes()).expect("signer");
     let token2 = signer.sign(&with).expect("sign");
-    let strict2 = Es256Verifier::builder(public_pem2.as_bytes())
+    let strict2 = JwtVerifier::builder(public_pem2.as_bytes())
         .audience(AUD)
         .issuer(ISS)
         .require_tenant()
@@ -369,8 +367,8 @@ fn require_tenant_option() {
 #[test]
 fn debug_output_is_redacted() {
     let (private_pem, public_pem) = keypair();
-    let signer = Es256Signer::from_ec_pem(private_pem.as_bytes()).expect("signer");
+    let signer = JwtSigner::from_ec_pem(private_pem.as_bytes()).expect("signer");
     assert!(!format!("{signer:?}").contains("signing_key"));
-    let b = Es256Verifier::builder(public_pem.as_bytes());
+    let b = JwtVerifier::builder(public_pem.as_bytes());
     assert!(!format!("{b:?}").contains("public_key_pem"));
 }

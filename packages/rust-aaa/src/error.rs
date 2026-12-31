@@ -1,6 +1,6 @@
-//! Error type for ES256 sign/verify operations.
+//! Error type for JWT sign/verify operations.
 
-/// Errors from ES256 key loading, signing, or verification.
+/// Errors from JWT key loading, signing, or verification.
 ///
 /// Verification failures deliberately collapse every underlying failure
 /// mode (malformed token structure, bad base64, disallowed `alg`, bad
@@ -11,8 +11,10 @@
 /// must never leak which check failed to the caller).
 #[derive(Debug, thiserror::Error)]
 pub enum AaaError {
-    /// The supplied PEM was not valid EC (P-256) key material.
-    #[error("invalid ES256 key material: {0}")]
+    /// The supplied PEM was not valid, supported key material (for
+    /// example, malformed PEM/DER, a blocked P-256/Ed25519 key, or an
+    /// RSA key below the 4096-bit minimum).
+    #[error("invalid key material: {0}")]
     InvalidKey(String),
 
     /// Signing a claim set failed (only reachable with a malformed key

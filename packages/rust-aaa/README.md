@@ -9,120 +9,105 @@ services. Extracted from three independent reimplementations in the
 - `agents/node-agent/crates/core/src/jwt.rs` — `MachineJwtSigner` (sign
   side).
 - `services/hub-router-rs/crates/auth/` — `MachineJWTClient` (token
-  exchange/refresh HTTP lifecycle; not yet consuming this crate — see
-  "Planned (v0.2)" below).
+  exchange/refresh HTTP lifecycle; not yet consuming this crate).
 
-## Algorithm policy (v0.1)
+## Algorithm policy (v0.3)
 
 | Algorithm | Family | Role | Backend |
 |---|---|---|---|
-| `ES256` (P-256) | Elliptic-curve — primary | **Sign + verify** — the only algorithm this crate signs | `p256` (sign), `ring` (verify) |
-| `ES384` (P-384) | Elliptic-curve — primary | Verify only | `ring` |
-| `ES512` (P-521) | Elliptic-curve — primary | Verify only | `p521` (`ring` has no P-521 support) |
-| `EdDSA` (Ed25519) | Elliptic-curve — primary | Verify only | `ring` |
-| `RS256` (RSA, **4096-bit minimum**) | RSA — legacy backup | Verify only, for issuers that can't yet sign EC | `ring` |
+| `ES384` (NIST P-384) | Elliptic-curve — primary | **Sign + verify** | `p384` (sign), `aws-lc-rs` (verify) |
+| `ES512` (NIST P-521) | Elliptic-curve — primary | **Sign + verify** | `p521` (sign + verify) |
+| `RS256` (RSA, **4096-bit minimum**) | RSA — legacy backup | Verify only, for issuers that cannot yet sign P-384/P-521 | `aws-lc-rs` |
+| `ES256` (P-256), `EdDSA` (Ed25519) | ECC ≤ 256 bits | **Hard-blocked (sign + verify)** | — |
 | HMAC (`HS256`/`HS384`/`HS512`), `alg: none` | — | **Forbidden, unconditionally** | — |
 
-- **Elliptic-curve family is primary/preferred.** New services sign
-  `ES256`; `ES384`/`ES512`/`EdDSA` are verify-only support for other
-  EC-signing issuers.
-- **`RS256` is a legacy backup, verify-only.** This crate never mints an
-  RS256 token — existing Python issuers that can't yet sign EC keep
-  working, at a 4096-bit RSA floor.
-- [`Es256Signer`] — sign a [`Claims`] value into a compact ES256 JWS.
-- [`Es256Verifier`] — built from exactly one public key via
-  [`Es256Verifier::builder`]; the accepted algorithm is
-  *derived from the key's own type* (EC curve or RSA), never supplied by
-  the caller. A token's declared `alg` must match what the key
-  cryptographically is before signature verification is even attempted —
-  this closes the alg-confusion surface structurally rather than via an
-  allowlist check alone.
+- **`ES384` and `ES512` are the primary algorithms.** [`JwtSigner`] signs
+  whichever of P-384 or P-521 the supplied PKCS#8 private key carries
+  (`from_ec_pem`, `from_es384_pem`, `from_es512_pem`).
+- **`P-256` (`ES256`) and `Ed25519` (`EdDSA`) are hard-blocked** on both
+  private-key loading and public-key verification: ECC curves at or below
+  256 bits are treated as compromised and return a descriptive
+  `AaaError::InvalidKey`.
+- **`RS256` (RSA-4096 minimum) is the verify-only legacy fallback.** This
+  crate never mints an `RS256` token and rejects RSA-2048, RSA-3072, and
+  any key below 4096 bits at [`JwtVerifierBuilder::build`] time.
+- [`JwtVerifier`] is built from exactly one public key via
+  [`JwtVerifier::builder`]; the accepted algorithm is *derived from the
+  key's own type* (EC curve or RSA), never supplied by the caller. A
+  token's declared `alg` must match what the key cryptographically is
+  before signature verification is even attempted.
 - [`Claims`] — the shared claim set: `sub`/`iss`/`aud`/`iat`/`exp`/`scope`
   are structurally required; `tenant`/`teams`/`roles` default to
   absent/empty for machine-to-machine tokens that don't carry them.
-  Mirrors the platform's mandatory claim set (security.md JWT Claims).
+- Deprecated compatibility type aliases `Es256Signer`, `Es256Verifier`,
+  and `Es256VerifierBuilder` remain exported temporarily pointing to
+  [`JwtSigner`], [`JwtVerifier`], and [`JwtVerifierBuilder`] respectively
+  (P-256/ES256 keys are still rejected at runtime).
 
-## Crypto backend: no bundled multi-algorithm JWT crate
+## ML-DSA Roadmap
 
-This crate does **not** depend on `jsonwebtoken`, `jwt-simple`, or any
-other general-purpose multi-algorithm JWT library. Every one evaluated
-bundles RSA support (`RS256`/`PS256`) unconditionally alongside ES256 —
-one Cargo feature covers the whole algorithm set, with no way to opt into
-EC-only:
+Post-quantum JWT signing and verification will adopt FIPS 204:
 
-- `jsonwebtoken`'s `rust_crypto` feature: `["dep:ed25519-dalek", "dep:hmac",
-  "dep:p256", "dep:p384", "dep:rand", "dep:rsa", "dep:sha2"]`.
-- `jwt-simple`'s `pure-rust` feature: same shape, also pulls `rsa`.
+- **`ML-DSA-65`** (default, NIST Security Level 3, OID
+  `2.16.840.1.101.3.4.3.18`)
+- **`ML-DSA-87`** (NIST Security Level 5, OID
+  `2.16.840.1.101.3.4.3.19`)
 
-The `rsa` crate carries **RUSTSEC-2023-0071** (Marvin Attack, RSA timing
-sidechannel) with no patched release available upstream (still open,
-tracked at RustCrypto/RSA#626/#680/#702). Org policy treats RUSTSEC
-advisories as a hard no-go — not an ignore-with-justification, even for
-one whose vulnerable code path is unreachable — so this crate implements
-the JWS mechanics directly instead:
+Both algorithms will be added once IETF JOSE PQC `alg` framing is
+finalized and the Rust `ml-dsa` crate reaches `1.0`. Because
+[`JwtSigner`] and [`JwtVerifier`] derive the algorithm from the parsed
+key material, enabling `ML-DSA-65` and `ML-DSA-87` will require zero
+breaking changes for callers. In the interim:
 
-- **`ring`** (≥0.17.14) covers ES256 (P-256), ES384 (P-384), EdDSA
-  (Ed25519), and RS256 (RSA, `RSA_PKCS1_2048_8192_SHA256`) verification.
-  `ring` has no `rsa`-crate dependency (its RSA support is hand-written,
-  not the RustCrypto `rsa` crate) and carries no RUSTSEC advisories.
-- **`p521`** covers ES512 verification — the one gap `ring` leaves (it has
-  no P-521/secp521r1 support at all).
-- **`p256`** covers ES256 signing (pure-Rust RustCrypto, RFC6979
-  deterministic signing, SHA-256 prehash).
-- **`spki`/`der`** parse the SPKI public-key wrapper generically (OID +
-  named-curve detection, RSA modulus bit-length check) — both are
-  already-resolved transitive dependencies of `p256` itself, so declaring
-  them directly adds zero new entries to the dependency tree.
+- `P-256` (`ES256`) and `Ed25519` (`EdDSA`) remain hard-blocked.
+- `P-384` (`ES384`) and `P-521` (`ES512`) are the required primary
+  sign/verify algorithms.
+- `RSA-4096` (`RS256`) remains the verify-only legacy fallback.
 
-`cargo tree` has zero `rsa` entries and `cargo deny check` carries no
-advisory ignores. `node-agent` and `testserver-rs` currently carry the
-`jsonwebtoken`/`rsa`/RUSTSEC-2023-0071 combination unmodified; migrating
-them onto this crate (a follow-on, not part of this v0.1 scaffold) removes
-it from them too.
+## Crypto backend: no bundled multi-algorithm JWT crate or `ring`
 
-### Known ecosystem gap: `p521` PEM support
+This crate does **not** depend on `jsonwebtoken`, `jwt-simple`, `ring`, or
+the RustCrypto `rsa` crate (RUSTSEC-2023-0071, Marvin Attack timing
+sidechannel). JWS framing is implemented directly over:
 
-`p521` 0.13.3's `pem` Cargo feature doesn't forward `ecdsa-core/pem` (unlike
-`p256`/`p384`, which do), so `SigningKey`/`VerifyingKey`'s PEM/PKCS8 decode
-methods aren't available for that crate version. This crate works around
-it by parsing the SPKI wrapper itself (via `spki`/`der`) and constructing
-the P-521 verifying key from the raw SEC1 point via
-`VerifyingKey::from_sec1_bytes` instead of `builder` — fully
-equivalent for verification, and invisible to callers of
-[`Es256Verifier::builder`].
+- **`aws-lc-rs`** (`1.20.0`, default features only — no `bindgen`, `fips`,
+  or `ssl`) covers `ES384` (P-384, `ECDSA_P384_SHA384_FIXED`) and `RS256`
+  (RSA, `RSA_PKCS1_2048_8192_SHA256`) verification.
+- **`p384`** (`0.14.0`) covers `ES384` signing (pure Rust, RFC 6979
+  deterministic nonces, SHA-384 prehash).
+- **`p521`** (`0.14.x`) covers `ES512` signing and verification (pure
+  Rust, RFC 6979 deterministic nonces, SHA-512 prehash).
+- **`spki`/`der`** parse SPKI public-key wrappers and PKCS#8
+  `PrivateKeyInfo`/`OneAsymmetricKey` private-key wrappers to enforce
+  curve and RSA modulus policy before delegating to typed decoders.
+
+Neither `ring` nor `rsa` appears in `cargo tree`, and `cargo deny check`
+carries no advisory ignores.
 
 ## Usage
 
 ```rust
-use penguin_aaa::{Claims, Es256Signer, Es256Verifier};
+use penguin_aaa::{Claims, JwtSigner, JwtVerifier, SigningAlgorithm};
 
-let signer = Es256Signer::from_ec_pem(private_key_pem)?;
+let signer = JwtSigner::from_ec_pem(private_key_pem)?;
+assert_eq!(signer.algorithm(), SigningAlgorithm::Es384);
+
 // audience and issuer are mandatory; build() fails without them
-let verifier = Es256Verifier::builder(public_key_pem)
+let verifier = JwtVerifier::builder(public_key_pem)
     .audience("hub-api")
     .issuer("auth.penguintech.io")
     .build()?;
+assert_eq!(verifier.algorithm(), "ES384");
 
 let claims = Claims::new("node-123", "auth.penguintech.io", "hub-api", iat, exp, "dns:config:read");
 let token = signer.sign(&claims)?;
 let verified = verifier.verify(&token)?;
 ```
 
-Accepting either a modern EC key or a legacy RSA key from the same issuer
-is a caller-side concern — construct two `Es256Verifier`s (one per key)
-and try each; this crate deliberately doesn't orchestrate multi-key/JWKS
-resolution itself.
-
-## Planned (v0.2)
-
-- Machine-token exchange/refresh HTTP lifecycle (`hub-router-rs`'s
-  `MachineJWTClient`: API-key → access/refresh token exchange, rotation,
-  503 + `retry_with_credentials` re-exchange, legacy-token fallback).
-- Axum verification middleware (extractor + `require_scope`-style layer),
-  matching the shape of `penguin-licensing`'s `axum` feature and the
-  Python `penguin_aaa.middleware` package.
-- ES384/ES512/EdDSA *signing* (currently verify-only) if a consumer needs
-  it — not required by any current service.
+Accepting either a primary EC key (`ES384`/`ES512`) or a legacy `RSA-4096`
+key from the same issuer is a caller-side concern — construct two
+`JwtVerifier`s (one per key) and try each; this crate deliberately does
+not orchestrate multi-key/JWKS resolution itself.
 
 ## Testing
 
@@ -130,8 +115,6 @@ resolution itself.
 cargo test
 ```
 
-RS256 and ES512 tests shell out to the `openssl` CLI to generate test-only
-key material (RSA-4096 keygen and P-521 SPKI encoding have no pure-Rust
-path in this crate's dependency set by design — see above). Requires
-`openssl` on `PATH`; present on every GitHub Actions `ubuntu-latest`
-runner and virtually every dev workstation.
+The `openssl` CLI is used by integration tests to generate fresh,
+throwaway P-384, P-521, RSA-2048/3072/4096, secp256k1, and X25519 key
+fixtures at test time (never committed). Requires `openssl` on `PATH`.

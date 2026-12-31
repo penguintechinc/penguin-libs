@@ -1,5 +1,5 @@
-//! Minimal JWS (compact serialization) framing shared by [`crate::Es256Signer`]
-//! and [`crate::Es256Verifier`] — base64url (no padding) encode/decode plus
+//! Minimal JWS (compact serialization) framing shared by [`crate::JwtSigner`]
+//! and [`crate::JwtVerifier`] — base64url (no padding) encode/decode plus
 //! the one fixed header shape this crate ever produces or accepts.
 
 use base64::Engine;
@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 
 /// The only JWS header shape this crate ever produces or accepts. `alg`
 /// is a plain `String` field here (not an enum) because it must always be
-/// *read* off an untrusted token and compared against `"ES256"` — see
-/// [`crate::Es256Verifier::verify`], which rejects anything else before
-/// ever looking at the signature.
+/// *read* off an untrusted token and compared against the verifier key's
+/// expected algorithm — see [`crate::JwtVerifier::verify`], which rejects
+/// anything else before ever looking at the signature.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Header {
     pub(crate) alg: String,
@@ -23,10 +23,10 @@ pub(crate) struct Header {
 pub(crate) const MAX_TOKEN_BYTES: usize = 16 * 1024;
 
 impl Header {
-    /// The fixed header this crate always signs with.
-    pub(crate) fn es256() -> Self {
+    /// Builds a `JWT` header declaring the given JWS `alg`.
+    pub(crate) fn for_alg(alg: &str) -> Self {
         Self {
-            alg: "ES256".to_string(),
+            alg: alg.to_string(),
             typ: Some("JWT".to_string()),
         }
     }
