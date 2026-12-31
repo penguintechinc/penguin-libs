@@ -13,7 +13,9 @@ from cryptography.hazmat.primitives.asymmetric.ec import (
 )
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 
+from penguin_aaa.authn.types import DEFAULT_SIGNING_ALGORITHM, MIN_RSA_KEY_BITS
 from penguin_aaa.crypto.jwks import public_key_to_jwk
+from penguin_aaa.hardening.validators import validate_key_strength
 
 # ---------------------------------------------------------------------------
 # Protocol
@@ -56,22 +58,27 @@ class KeyStore(Protocol):
 
 
 def _algorithm_for_key(key: PrivateKey) -> str:
+    validate_key_strength(key)
     if isinstance(key, RSAPrivateKey):
         return "RS256"
     curve = key.curve
     curve_alg_map = {
-        "secp256r1": "ES256",
         "secp384r1": "ES384",
         "secp521r1": "ES512",
     }
-    return curve_alg_map.get(curve.name, "ES256")
+    alg = curve_alg_map.get(curve.name)
+    if alg is None:
+        raise ValueError(
+            f"Unsupported EC curve {curve.name!r}; use secp384r1 (ES384) or secp521r1 (ES512)"
+        )
+    return alg
 
 
 def _generate_key(algorithm: str) -> PrivateKey:
-    if algorithm.startswith("RS") or algorithm.startswith("PS"):
-        return rsa.generate_private_key(public_exponent=65537, key_size=2048)
     if algorithm == "ES256":
-        return ec.generate_private_key(ec.SECP256R1())
+        raise ValueError("Algorithm 'ES256' (P-256) is prohibited; use 'ES384' or 'ES512'")
+    if algorithm.startswith("RS") or algorithm.startswith("PS"):
+        return rsa.generate_private_key(public_exponent=65537, key_size=MIN_RSA_KEY_BITS)
     if algorithm == "ES384":
         return ec.generate_private_key(ec.SECP384R1())
     if algorithm == "ES512":
@@ -89,6 +96,7 @@ def _private_key_to_pem(key: PrivateKey) -> bytes:
 
 def _load_private_key_from_pem(pem: bytes) -> PrivateKey:
     loaded = serialization.load_pem_private_key(pem, password=None)
+    validate_key_strength(loaded)
     if not isinstance(loaded, (RSAPrivateKey, EllipticCurvePrivateKey)):
         raise TypeError(f"Loaded key type {type(loaded).__name__} is not supported")
     return loaded
@@ -109,7 +117,7 @@ class MemoryKeyStore:
 
     _MAX_KEYS: int = 3
 
-    def __init__(self, algorithm: str = "RS256") -> None:
+    def __init__(self, algorithm: str = DEFAULT_SIGNING_ALGORITHM) -> None:
         self._algorithm = algorithm
         self._keys: list[tuple[PrivateKey, str]] = []
         self.rotate_key()
@@ -152,7 +160,7 @@ class FileKeyStore:
 
     _MAX_KEYS: int = 3
 
-    def __init__(self, path: Path, algorithm: str = "RS256") -> None:
+    def __init__(self, path: Path, algorithm: str = DEFAULT_SIGNING_ALGORITHM) -> None:
         self._path = path
         self._algorithm = algorithm
         self._keys: list[tuple[PrivateKey, str]] = []

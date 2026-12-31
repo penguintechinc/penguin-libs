@@ -7,8 +7,9 @@ public key and can never mint tokens.
 
 Security contract (fail closed on every path):
 
-- asymmetric algorithms only (default ``ES256``/``RS256``); ``HS256``/``none``
-  are rejected, blocking the public-key-as-HMAC algorithm-confusion attack
+- asymmetric algorithms only (default ``ES384``/``ES512``/``RS256``);
+  ``HS256``/``HS384``/``HS512``/``ES256``/``none`` are rejected, blocking
+  algorithm-confusion and weak-curve attacks
 - ``iss`` and ``aud`` validated; ``exp``/``iat``/``tenant`` required
 - claims are validated through :class:`~penguin_aaa.authn.types.Claims`,
   which mandates a non-empty ``tenant``
@@ -25,9 +26,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 import jwt
+from cryptography.hazmat.primitives import serialization
 
 from penguin_aaa.authn.oidc_rp import _normalise_list_fields
 from penguin_aaa.authn.types import ALLOWED_RP_ALGORITHMS, MAX_TOKEN_SIZE, Claims
+from penguin_aaa.hardening.validators import validate_key_strength
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +71,7 @@ class StaticKeyConfig:
     public_key: str | None = None
     public_key_env: str = "JWT_PUBLIC_KEY"
     public_key_file_env: str = "JWT_PUBLIC_KEY_FILE"
-    algorithms: list[str] = field(default_factory=lambda: ["ES256", "RS256"])
+    algorithms: list[str] = field(default_factory=lambda: ["ES384", "ES512", "RS256"])
     required_claims: tuple[str, ...] = ("exp", "iat", "tenant")
     clock_skew: timedelta = field(default_factory=lambda: timedelta(seconds=30))
 
@@ -121,6 +124,9 @@ class StaticKeyVerifier:
                 "No JWT public key configured "
                 f"(set {self._config.public_key_env} or {self._config.public_key_file_env})"
             )
+
+        loaded_key = serialization.load_pem_public_key(public_key.encode("utf-8"))
+        validate_key_strength(loaded_key)
 
         skew_seconds = int(self._config.clock_skew.total_seconds())
         payload = jwt.decode(

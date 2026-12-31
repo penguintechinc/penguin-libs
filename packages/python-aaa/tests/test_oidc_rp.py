@@ -5,9 +5,16 @@ from unittest.mock import MagicMock, patch
 
 import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
 from penguin_aaa.authn.oidc_rp import OIDCRelyingParty, OIDCRPConfig, _normalise_list_fields
 from penguin_aaa.crypto.keystore import MemoryKeyStore
+
+
+@pytest.fixture(scope="module")
+def rsa_4096_store() -> MemoryKeyStore:
+    return MemoryKeyStore(algorithm="RS256")
+
 
 ISSUER = "https://idp.example.com"
 CLIENT_ID = "my-client"
@@ -36,7 +43,7 @@ def _make_discovery_doc(keystore: MemoryKeyStore) -> dict:
 
 def _issue_test_token(
     keystore: MemoryKeyStore,
-    algorithm: str = "RS256",
+    algorithm: str = "ES384",
     audience: str = CLIENT_ID,
     sub: str = "user-123",
     tenant: str = "acme",
@@ -65,7 +72,7 @@ class TestOIDCRPConfig:
     def test_valid_config(self):
         config = _make_rp_config()
         assert config.issuer_url == ISSUER
-        assert config.algorithms == ["RS256"]
+        assert config.algorithms == ["ES384", "ES512", "RS256"]
 
     def test_http_issuer_rejected_for_non_localhost(self):
         with pytest.raises(ValueError, match="HTTPS"):
@@ -79,9 +86,10 @@ class TestOIDCRPConfig:
         with pytest.raises(ValueError, match="HTTPS"):
             _make_rp_config(redirect_url="http://app.example.com/cb")
 
-    def test_disallowed_algorithm_rejected(self):
+    @pytest.mark.parametrize("alg", ["HS256", "HS384", "HS512", "ES256"])
+    def test_disallowed_algorithm_rejected(self, alg: str):
         with pytest.raises(ValueError, match="not allowed"):
-            _make_rp_config(algorithms=["HS256"])
+            _make_rp_config(algorithms=[alg])
 
 
 class TestOIDCRelyingPartyDiscover:
@@ -121,14 +129,14 @@ class TestOIDCRelyingPartyDiscover:
 class TestOIDCRelyingPartyValidateToken:
     @pytest.mark.asyncio
     async def test_validate_token_returns_claims(self):
-        keystore = MemoryKeyStore(algorithm="RS256")
+        keystore = MemoryKeyStore(algorithm="ES384")
         config = _make_rp_config()
         rp = OIDCRelyingParty(config)
 
-        token = _issue_test_token(keystore)
+        token = _issue_test_token(keystore, algorithm="ES384")
 
         # Pre-populate _jwks_client with a mock that returns the real signing key
-        signing_key, kid = keystore.get_signing_key()
+        signing_key, _ = keystore.get_signing_key()
         public_key = signing_key.public_key()
 
         mock_signing_key = MagicMock()
@@ -145,6 +153,80 @@ class TestOIDCRelyingPartyValidateToken:
         assert claims.tenant == "acme"
 
     @pytest.mark.asyncio
+    async def test_validate_token_accepts_rsa_4096(self, rsa_4096_store: MemoryKeyStore):
+        config = _make_rp_config()
+        rp = OIDCRelyingParty(config)
+
+        token = _issue_test_token(rsa_4096_store, algorithm="RS256")
+        signing_key, _ = rsa_4096_store.get_signing_key()
+
+        mock_signing_key = MagicMock()
+        mock_signing_key.key = signing_key.public_key()
+
+        mock_jwks_client = MagicMock()
+        mock_jwks_client.get_signing_key_from_jwt.return_value = mock_signing_key
+
+        rp._discovery = _make_discovery_doc(rsa_4096_store)
+        rp._jwks_client = mock_jwks_client
+
+        claims = await rp.validate_token(token)
+        assert claims.sub == "user-123"
+
+    @pytest.mark.asyncio
+    async def test_validate_token_rejects_p256_key(self):
+        config = _make_rp_config()
+        rp = OIDCRelyingParty(config)
+        weak_key = ec.generate_private_key(ec.SECP256R1())
+
+        mock_signing_key = MagicMock()
+        mock_signing_key.key = weak_key.public_key()
+
+        mock_jwks_client = MagicMock()
+        mock_jwks_client.get_signing_key_from_jwt.return_value = mock_signing_key
+
+        rp._discovery = {"issuer": ISSUER}
+        rp._jwks_client = mock_jwks_client
+
+        with pytest.raises(ValueError, match="P-256"):
+            await rp.validate_token("a.b.c")
+
+    @pytest.mark.asyncio
+    async def test_validate_token_rejects_rsa_2048_key(self):
+        config = _make_rp_config()
+        rp = OIDCRelyingParty(config)
+        weak_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+        mock_signing_key = MagicMock()
+        mock_signing_key.key = weak_key.public_key()
+
+        mock_jwks_client = MagicMock()
+        mock_jwks_client.get_signing_key_from_jwt.return_value = mock_signing_key
+
+        rp._discovery = {"issuer": ISSUER}
+        rp._jwks_client = mock_jwks_client
+
+        with pytest.raises(ValueError, match="4096"):
+            await rp.validate_token("a.b.c")
+
+    @pytest.mark.asyncio
+    async def test_validate_token_rejects_ed25519_key(self):
+        config = _make_rp_config()
+        rp = OIDCRelyingParty(config)
+        weak_key = ed25519.Ed25519PrivateKey.generate()
+
+        mock_signing_key = MagicMock()
+        mock_signing_key.key = weak_key.public_key()
+
+        mock_jwks_client = MagicMock()
+        mock_jwks_client.get_signing_key_from_jwt.return_value = mock_signing_key
+
+        rp._discovery = {"issuer": ISSUER}
+        rp._jwks_client = mock_jwks_client
+
+        with pytest.raises(ValueError, match="prohibited"):
+            await rp.validate_token("a.b.c")
+
+    @pytest.mark.asyncio
     async def test_oversized_token_rejected(self):
         config = _make_rp_config()
         rp = OIDCRelyingParty(config)
@@ -158,16 +240,16 @@ class TestOIDCRelyingPartyValidateToken:
     @pytest.mark.asyncio
     async def test_validate_token_rejects_mismatched_issuer(self):
         """Regression test: issuer validation must reject mismatched issuer claim."""
-        keystore = MemoryKeyStore(algorithm="RS256")
+        keystore = MemoryKeyStore(algorithm="ES384")
         config = _make_rp_config()
         rp = OIDCRelyingParty(config)
 
         # Issue token with wrong issuer
         wrong_issuer_token = _issue_test_token(
-            keystore, extra_claims={"iss": "https://wrong-idp.example.com"}
+            keystore, algorithm="ES384", extra_claims={"iss": "https://wrong-idp.example.com"}
         )
 
-        signing_key, kid = keystore.get_signing_key()
+        signing_key, _ = keystore.get_signing_key()
         public_key = signing_key.public_key()
 
         mock_signing_key = MagicMock()

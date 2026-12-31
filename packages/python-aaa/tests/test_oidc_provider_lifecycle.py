@@ -32,11 +32,11 @@ def _make_provider_with_store() -> tuple[OIDCProvider, MemoryKeyStore, MemoryTok
     config = OIDCProviderConfig(
         issuer="https://auth.example.com",
         audiences=["api.example.com"],
-        algorithm="RS256",
+        algorithm="ES384",
         token_ttl=timedelta(hours=1),
         refresh_ttl=timedelta(hours=24),
     )
-    keystore = MemoryKeyStore(algorithm="RS256")
+    keystore = MemoryKeyStore(algorithm="ES384")
     token_store = MemoryTokenStore()
     provider = OIDCProvider(config, keystore, token_store)
     return provider, keystore, token_store

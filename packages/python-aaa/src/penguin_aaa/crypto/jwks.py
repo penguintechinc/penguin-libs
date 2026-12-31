@@ -4,12 +4,13 @@ import base64
 from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ec import (
-    SECP256R1,
     SECP384R1,
     SECP521R1,
     EllipticCurvePublicKey,
 )
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
+
+from penguin_aaa.hardening.validators import validate_key_strength
 
 
 def public_key_to_jwk(
@@ -20,21 +21,23 @@ def public_key_to_jwk(
     """
     Serialise a public key to a JSON Web Key (JWK) dict.
 
-    Supports RSA and EC (P-256, P-384, P-521) key types.  All binary fields
+    Supports RSA (>=4096-bit) and EC (P-384, P-521) key types.  All binary fields
     use base64url encoding without padding as required by RFC 7517.
 
     Args:
         key: The public key to serialise.
         kid: Key ID to embed in the JWK.
-        alg: Algorithm identifier (e.g. "RS256", "ES256").
+        alg: Algorithm identifier (e.g. "ES384", "ES512", "RS256").
 
     Returns:
         A dict representing the JWK.
 
     Raises:
         TypeError: If the key type is not RSA or EC.
-        ValueError: If the EC curve is not P-256, P-384, or P-521.
+        ValueError: If the key violates minimum strength requirements or the
+                    EC curve is not P-384 or P-521.
     """
+    validate_key_strength(key)
     if isinstance(key, RSAPublicKey):
         return _rsa_to_jwk(key, kid, alg)
     if isinstance(key, EllipticCurvePublicKey):
@@ -71,7 +74,6 @@ def _rsa_to_jwk(key: RSAPublicKey, kid: str, alg: str) -> dict[str, Any]:
 
 
 _EC_CURVE_NAMES: dict[type, tuple[str, int]] = {
-    SECP256R1: ("P-256", 32),
     SECP384R1: ("P-384", 48),
     SECP521R1: ("P-521", 66),
 }
