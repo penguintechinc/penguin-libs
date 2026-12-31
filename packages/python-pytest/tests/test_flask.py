@@ -6,8 +6,8 @@ import pytest
 
 pytest.importorskip("flask")
 
-from flask import Flask  # noqa: E402
-from flask.testing import FlaskClient  # noqa: E402
+from flask import Flask
+from flask.testing import FlaskClient
 
 
 def test_flask_app_is_flask_instance(flask_app: Flask) -> None:

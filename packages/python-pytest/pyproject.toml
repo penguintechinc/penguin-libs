@@ -5,41 +5,66 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "penguin-pytest"
 version = "0.1.0"
-description = "Shared pytest fixtures and test helpers for PenguinTech Python packages"
+description = "Shared pytest fixtures and standardized test framework for PenguinTech repositories"
 readme = "README.md"
 license = {text = "MIT"}
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 authors = [
     {name = "Penguin Tech Inc", email = "dev@penguintech.io"}
 ]
-keywords = ["penguintech", "pytest", "testing", "fixtures"]
+keywords = ["penguintech", "pytest", "testing", "fixtures", "gates"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Framework :: Pytest",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
 ]
 
-dependencies = ["pytest>=8.0"]
+dependencies = [
+    "pytest>=8.0",
+    "pyyaml>=6.0",
+]
 
 [project.optional-dependencies]
 dal = ["penguin-dal"]
 flask = ["flask>=3.0"]
-dev = [
-    "pytest>=8.0",
-    "pytest-asyncio>=0.23",
-    "pytest-cov>=5.0",
-    "ruff>=0.4",
-    "mypy>=1.10",
-    "bandit>=1.7",
-    "pip-audit>=2.6",
+http = ["httpx>=0.28"]
+web = ["playwright>=1.50"]
+k8s = ["jsonschema>=4.23"]
+grpc = ["grpcio>=1.70"]
+all = [
     "penguin-dal",
     "flask>=3.0",
-    "sqlalchemy>=2.0",
+    "httpx>=0.28",
+    "playwright>=1.50",
+    "jsonschema>=4.23",
+    "grpcio>=1.70",
 ]
+dev = [
+    "coverage[toml]>=7.5",
+    "cryptography>=50.0.0",
+    "httpx>=0.28",
+    "pytest-cov>=6.0",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.11",
+    "mypy>=1.15",
+    "types-PyYAML>=6.0",
+    "bandit>=1.8",
+    "flask>=3.0",
+    "sqlalchemy>=2.0",
+    "penguin-dal",
+    "build>=1.2",
+    "twine>=6.0",
+]
+
+[project.entry-points.pytest11]
+penguin_pytest = "penguin_pytest.core.plugin"
+
+[project.scripts]
+ptf = "penguin_pytest.cli:main"
+penguin-pytest = "penguin_pytest.cli:main"
 
 [project.urls]
 Homepage = "https://www.penguintech.io"
@@ -49,27 +74,43 @@ Repository = "https://github.com/penguintechinc/penguin-libs"
 where = ["src"]
 
 [tool.setuptools.package-data]
-penguin_pytest = ["py.typed"]
+penguin_pytest = ["py.typed", "templates/*.yaml", "templates/profiles/*.yaml"]
 
 [tool.ruff]
+target-version = "py313"
 line-length = 100
-target-version = "py312"
+src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "N", "W", "UP"]
+select = ["E", "F", "I", "N", "W", "UP", "B", "SIM", "RUF"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.13"
 strict = true
+mypy_path = "src"
 warn_return_any = true
 warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+no_implicit_reexport = true
 disallow_untyped_defs = true
 
 [tool.pytest.ini_options]
+minversion = "8.0"
 testpaths = ["tests"]
+pythonpath = ["src"]
 python_files = ["test_*.py"]
 asyncio_mode = "auto"
+addopts = "--strict-markers --strict-config"
+
+[tool.coverage.run]
+branch = true
+source = ["penguin_pytest"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_empty = true
 
 [tool.bandit]
-exclude_dirs = ["tests"]
-skips = ["B101", "B105"]
+targets = ["src"]

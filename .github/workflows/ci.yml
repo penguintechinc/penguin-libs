@@ -424,11 +424,13 @@ jobs:
       - name: Format check
         run: cd packages/python-pytest && ruff format --check src/ tests/
       - name: Type check
-        run: cd packages/python-pytest && mypy src/
+        run: cd packages/python-pytest && mypy --strict src/ tests/
       - name: Security - bandit
         run: cd packages/python-pytest && bandit -r src/ -c pyproject.toml
       - name: Test
-        run: cd packages/python-pytest && pytest tests/ -v --tb=short
+        run: cd packages/python-pytest && python3 -m coverage run -m pytest tests/ -v --tb=short && python3 -m coverage report --show-missing --fail-under=90
+      - name: Test (sabotage)
+        run: cd packages/python-pytest && pytest -m sabotage tests/ -v
 
   build-go-rpc:
     name: Build & Test Go RPC

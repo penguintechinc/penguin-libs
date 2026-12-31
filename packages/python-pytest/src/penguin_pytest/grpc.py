@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Sequence
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -46,7 +47,7 @@ def mock_grpc_module(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 def grpc_handler_call_details(
     method: str,
-    metadata: list[tuple[str, str | bytes]] | None = None,
+    metadata: Sequence[tuple[str, str | bytes]] | None = None,
 ) -> SimpleNamespace:
     """Create a mock ``HandlerCallDetails`` for gRPC interceptor tests.
 

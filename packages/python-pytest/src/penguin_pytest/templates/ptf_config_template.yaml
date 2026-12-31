@@ -1,0 +1,58 @@
+env: local
+default_timeout_seconds: 15.0
+repo:
+  name: my-service
+  root: ..
+  language: python
+  coverage_threshold: 90.0
+  collected_floor: 1
+  source_dirs:
+  - src
+  test_dirs:
+  - tests
+auth:
+  token_env: PTF_AUTH_TOKEN
+  refresh_token_env: PTF_REFRESH_TOKEN
+  tenant_header: X-Tenant-ID
+  tenant_env: PTF_TENANT_ID
+  cf_access_id_env: CF_ACCESS_CLIENT_ID
+  cf_access_secret_env: CF_ACCESS_CLIENT_SECRET
+otel:
+  service_name: my-service
+  endpoint_env: OTEL_EXPORTER_OTLP_ENDPOINT
+  protocol: grpc
+  min_logs: 1
+  min_metrics: 1
+  min_histograms: 1
+  min_spans: 0
+  timeout_seconds: 10.0
+k8s:
+  namespace: my-service
+  context: ''
+  values_files: []
+  require_non_root: true
+  require_read_only_rootfs: true
+  require_cilium_default_deny: true
+  require_tetragon: true
+  psa_enforce: restricted
+suites:
+  profile: quart-service
+  enabled:
+  - repo_hygiene
+  - logging_conformance
+  - containers
+  - k8s_helm
+  - workflow_policies
+  - health
+  - auth_tenancy
+  - crud_filters
+  - licensing
+  - contracts
+  - otel
+  - web_smoke
+  - css_bundle
+  - coverage
+  not_applicable: {}
+  k8s_env: beta
+  require_dockerfiles: true
+metadata: {}
