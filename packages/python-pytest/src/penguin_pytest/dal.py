@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 from typing import Any
 
 import pytest
@@ -104,9 +105,9 @@ def dal_db(users_posts_engine: Engine) -> Any:
         A ``penguin_dal.db.DB`` instance with ``_engine`` set and metadata
         reflected from the engine.
     """
-    from penguin_dal.db import DB
+    db_cls: Any = importlib.import_module("penguin_dal.db").DB
 
-    d: Any = DB.__new__(DB)
+    d: Any = db_cls.__new__(db_cls)
     d._uri = "sqlite://"
     d._engine = users_posts_engine
     d._session_factory = sessionmaker(bind=users_posts_engine)

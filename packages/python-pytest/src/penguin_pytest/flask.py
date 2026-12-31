@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from typing import TYPE_CHECKING
 
 import pytest
@@ -21,11 +22,11 @@ def flask_app() -> Flask:
     Returns:
         A :class:`~flask.Flask` application instance.
     """
-    from flask import Flask as _Flask  # noqa: PLC0415
+    from flask import Flask as _Flask
 
     app: _Flask = _Flask(__name__)
     app.config["TESTING"] = True
-    app.config["SECRET_KEY"] = "test-secret-key"
+    app.config["SECRET_KEY"] = secrets.token_hex(16)
     return app
 
 

@@ -2,7 +2,30 @@
 
 from __future__ import annotations
 
-from sqlalchemy import Engine, text
+import importlib.util
+import sys
+import types
+from typing import Any
+
+import pytest
+from sqlalchemy import Engine, MetaData, text
+
+
+@pytest.fixture
+def _ensure_penguin_dal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Inject a minimal ``penguin_dal.db.DB`` stub when ``penguin_dal`` is absent."""
+    if importlib.util.find_spec("penguin_dal") is not None:
+        return
+    pkg = types.ModuleType("penguin_dal")
+    db_mod = types.ModuleType("penguin_dal.db")
+
+    class _StubDB:
+        """Minimal DB class supporting ``__new__`` construction offline."""
+
+    db_mod.DB = _StubDB  # type: ignore[attr-defined]
+    pkg.db = db_mod  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "penguin_dal", pkg)
+    monkeypatch.setitem(sys.modules, "penguin_dal.db", db_mod)
 
 
 def test_sqlite_engine_is_engine(sqlite_engine: Engine) -> None:
@@ -26,9 +49,8 @@ def test_users_posts_engine_has_posts_table(users_posts_engine: Engine) -> None:
     assert count == 3
 
 
-def test_dal_db_reflects_metadata(dal_db: object) -> None:
-    from sqlalchemy import MetaData
-
+@pytest.mark.usefixtures("_ensure_penguin_dal")
+def test_dal_db_reflects_metadata(dal_db: Any) -> None:
     assert isinstance(dal_db._metadata, MetaData)
     assert "users" in dal_db._metadata.tables
     assert "posts" in dal_db._metadata.tables
