@@ -310,9 +310,9 @@ def test_native_suite_runner_presets_and_failures(tmp_path: Path) -> None:
 
     timeout = runner.run_suite(
         "hang",
-        (sys.executable, "-c", "import time; time.sleep(2)"),
+        (sys.executable, "-c", "import time; time.sleep(10)"),
         language="rust",
-        timeout=0.1,
+        timeout=0.5,
     )
     assert not timeout.passed
 

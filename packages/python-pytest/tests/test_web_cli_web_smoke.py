@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import tempfile
 import threading
 import types
 from collections.abc import Callable, Iterator, Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -202,7 +204,7 @@ def test_load_playwright_and_artifact_dir() -> None:
     stale_path = None
     with playwright_artifact_dir("ptf-unit-check") as path:
         stale_path = path
-        assert str(path) == "/tmp/playwright-ptf-unit-check"
+        assert path == Path(tempfile.gettempdir()) / "playwright-ptf-unit-check"
         (path / "trace.zip").write_text("x", encoding="utf-8")
     assert stale_path is not None and not stale_path.exists()
 

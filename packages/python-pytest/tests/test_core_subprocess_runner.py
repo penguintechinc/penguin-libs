@@ -116,9 +116,9 @@ def test_runner_executes_redacts_and_handles_timeouts(tmp_path: Path) -> None:
         [
             sys.executable,
             "-c",
-            "import sys, time; sys.stdout.write('partial'); sys.stdout.flush(); time.sleep(5)",
+            "import sys, time; sys.stdout.write('partial'); sys.stdout.flush(); time.sleep(10)",
         ],
-        timeout=0.1,
+        timeout=1.0,
     )
     assert timed.timed_out is True
     assert timed.ok is False

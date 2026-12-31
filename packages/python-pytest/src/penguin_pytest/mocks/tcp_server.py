@@ -93,6 +93,15 @@ class _TcpServerState:
         with self._lock:
             self._exchanges.append(exchange)
 
+    def replace(self, old: TcpExchange, new: TcpExchange) -> None:
+        """Replace a previously recorded exchange (or append if cleared by reset)."""
+        with self._lock:
+            for idx in range(len(self._exchanges) - 1, -1, -1):
+                if self._exchanges[idx] is old:
+                    self._exchanges[idx] = new
+                    return
+            self._exchanges.append(new)
+
     def snapshot_exchanges(self) -> list[TcpExchange]:
         """Return a copied list of recorded TCP exchanges in order."""
         with self._lock:
@@ -172,31 +181,39 @@ class _ScriptedTcpHandler(socketserver.BaseRequestHandler):
             if delay > 0:
                 time.sleep(delay)
             reply = state.resolve_reply(data, peer)
-            sent = b""
             if reply:
+                exchange = TcpExchange(
+                    peer=peer,
+                    received=data,
+                    sent=reply,
+                    disconnected=False,
+                    timestamp=time.time(),
+                )
+                state.record(exchange)
                 try:
                     conn.sendall(reply)
-                    sent = reply
                 except OSError:
-                    state.record(
+                    state.replace(
+                        exchange,
                         TcpExchange(
                             peer=peer,
                             received=data,
                             sent=b"",
                             disconnected=True,
-                            timestamp=time.time(),
-                        )
+                            timestamp=exchange.timestamp,
+                        ),
                     )
                     return
-            state.record(
-                TcpExchange(
-                    peer=peer,
-                    received=data,
-                    sent=sent,
-                    disconnected=False,
-                    timestamp=time.time(),
+            else:
+                state.record(
+                    TcpExchange(
+                        peer=peer,
+                        received=data,
+                        sent=b"",
+                        disconnected=False,
+                        timestamp=time.time(),
+                    )
                 )
-            )
             if reply is None:
                 return
 

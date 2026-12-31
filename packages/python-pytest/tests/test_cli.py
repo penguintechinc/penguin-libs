@@ -180,6 +180,9 @@ def test_top_level_package_exports() -> None:
     assert len(ptf.__all__) == len(set(ptf.__all__))
     for name in ptf.__all__:
         assert hasattr(ptf, name)
+    missing_name = "_nonexistent_ptf_attr_"
+    with pytest.raises(AttributeError):
+        _ = getattr(ptf, missing_name)
 
 
 def test_cli_list_suites_table_and_json() -> None:

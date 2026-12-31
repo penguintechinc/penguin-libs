@@ -55,7 +55,7 @@ elif args == ["stdin"]:
     data = sys.stdin.read()
     print(f"GOT:{data.strip()}")
 elif args == ["sleep"]:
-    time.sleep(2.0)
+    time.sleep(10.0)
 else:
     sys.stderr.write("unknown command\\n")
     sys.exit(2)
@@ -109,7 +109,7 @@ else:
     assert failed.status is CheckStatus.FAIL
     assert "Snapshot mismatch" in failed.message
 
-    timeout_res = suite.run_case(CliTestCase(name="hang", args=("sleep",), timeout=0.1))
+    timeout_res = suite.run_case(CliTestCase(name="hang", args=("sleep",), timeout=0.5))
     assert not timeout_res.passed
     assert "timed out" in timeout_res.message
 
@@ -174,7 +174,7 @@ if mode == "bad":
 if mode == "silent-bad":
     sys.exit(1)
 if mode == "hang":
-    time.sleep(2.0)
+    time.sleep(10.0)
 sys.exit(0)
 """,
         name="validate.py",
@@ -202,7 +202,7 @@ sys.exit(0)
         lambda p: (sys.executable, str(validator), str(p)),
         valid_dir,
         invalid_dir,
-        timeout=0.15,
+        timeout=1.5,
     )
     assert not mixed.passed
     failed_names = {c.name for c in mixed.failed_checks}
