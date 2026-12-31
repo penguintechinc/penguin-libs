@@ -54,8 +54,26 @@ def _b64url_decode(segment: str) -> bytes:
     return base64.urlsafe_b64decode(segment + padding)
 
 
+JwtAlgorithm = Literal["HS256", "ES384", "ES512", "ML-DSA-65", "ML-DSA-87"]
+_SUPPORTED_JWT_ALGORITHMS: tuple[JwtAlgorithm, ...] = (
+    "HS256",
+    "ES384",
+    "ES512",
+    "ML-DSA-65",
+    "ML-DSA-87",
+)
+_EC_CURVE_PARAMS: dict[str, tuple[str, str, int, str]] = {
+    "ES384": ("SECP384R1", "SHA384", 48, "P-384"),
+    "ES512": ("SECP521R1", "SHA512", 66, "P-521"),
+}
+_MLDSA_KEY_CLASSES: dict[str, str] = {
+    "ML-DSA-65": "MLDSA65PrivateKey",
+    "ML-DSA-87": "MLDSA87PrivateKey",
+}
+
+
 def _load_cryptography_ec() -> tuple[Any, Any, Any, Any]:
-    """Import optional cryptography EC helpers lazily for ES256 support."""
+    """Import optional cryptography EC helpers lazily for ES384/ES512 support."""
     try:
         ec = importlib.import_module("cryptography.hazmat.primitives.asymmetric.ec")
         utils = importlib.import_module("cryptography.hazmat.primitives.asymmetric.utils")
@@ -63,9 +81,21 @@ def _load_cryptography_ec() -> tuple[Any, Any, Any, Any]:
         exc_mod = importlib.import_module("cryptography.exceptions")
     except ModuleNotFoundError as exc:
         raise RuntimeError(
-            "Optional dependency 'cryptography' is required for ES256 signing"
+            "Optional dependency 'cryptography' is required for ES384/ES512 signing"
         ) from exc
     return ec, utils, hashes, exc_mod
+
+
+def _load_cryptography_mldsa() -> tuple[Any, Any]:
+    """Import optional cryptography ML-DSA helpers lazily for ML-DSA-65/87 support."""
+    try:
+        mldsa = importlib.import_module("cryptography.hazmat.primitives.asymmetric.mldsa")
+        exc_mod = importlib.import_module("cryptography.exceptions")
+    except ModuleNotFoundError as exc:
+        raise RuntimeError(
+            "Optional dependency 'cryptography' is required for ML-DSA-65/87 signing"
+        ) from exc
+    return mldsa, exc_mod
 
 
 def scope_allows(granted_scopes: Collection[str], required_scope: str) -> bool:
@@ -86,37 +116,44 @@ def scope_allows(granted_scopes: Collection[str], required_scope: str) -> bool:
 
 
 class EphemeralJwtFactory:
-    """In-memory JWT factory using fresh per-run HS256 secret or ES256 keypair.
+    """In-memory JWT factory using fresh per-run HS256 secret or PQC/ECC keypair.
 
-    Eliminates hardcoded test credentials while supporting positive tokens,
-    expired/unsigned/malformed tokens, and ES256 public JWKS export.
+    Supports HS256, ES384 (P-384), ES512 (P-521), ML-DSA-65, and ML-DSA-87
+    (rejecting ES256 and weaker algorithms) while exporting public JWKS documents.
     """
 
     def __init__(
         self,
         *,
-        algorithm: Literal["HS256", "ES256"] = "HS256",
+        algorithm: Literal["HS256", "ES384", "ES512", "ML-DSA-65", "ML-DSA-87"] = "HS256",
         issuer: str = "https://auth.penguintech.test",
         audience: str = "penguintech-api",
         kid: str | None = None,
         clock_fn: Callable[[], float] = time.time,
     ) -> None:
-        """Generate a fresh ephemeral key material matching the chosen algorithm."""
-        if algorithm not in ("HS256", "ES256"):
-            raise ValueError(f"Unsupported JWT algorithm {algorithm!r}; use 'HS256' or 'ES256'")
-        self._algorithm = algorithm
+        """Generate fresh ephemeral key material matching the chosen algorithm."""
+        if algorithm not in _SUPPORTED_JWT_ALGORITHMS:
+            allowed = ", ".join(repr(a) for a in _SUPPORTED_JWT_ALGORITHMS)
+            raise ValueError(f"Unsupported JWT algorithm {algorithm!r}; use one of {allowed}")
+        self._algorithm: JwtAlgorithm = algorithm
         self._issuer = issuer
         self._audience = audience
         self._kid = kid or secrets.token_hex(8)
         self._clock_fn = clock_fn
         self._hs_secret: bytes | None = None
         self._ec_private_key: Any = None
+        self._mldsa_private_key: Any = None
 
         if algorithm == "HS256":
             self._hs_secret = secrets.token_bytes(32)
-        else:
+        elif algorithm in _EC_CURVE_PARAMS:
             ec, _, _, _ = _load_cryptography_ec()
-            self._ec_private_key = ec.generate_private_key(ec.SECP256R1())
+            curve_name = _EC_CURVE_PARAMS[algorithm][0]
+            self._ec_private_key = ec.generate_private_key(getattr(ec, curve_name)())
+        else:
+            mldsa, _ = _load_cryptography_mldsa()
+            cls_name = _MLDSA_KEY_CLASSES[algorithm]
+            self._mldsa_private_key = getattr(mldsa, cls_name).generate()
 
     @property
     def algorithm(self) -> str:
@@ -152,10 +189,15 @@ class EphemeralJwtFactory:
             if secret is None:
                 raise RuntimeError("HS256 secret is unavailable")
             return hmac.new(secret, signing_input, hashlib.sha256).digest()
-        ec, utils, hashes, _ = _load_cryptography_ec()
-        der_sig = self._ec_private_key.sign(signing_input, ec.ECDSA(hashes.SHA256()))
-        r_int, s_int = utils.decode_dss_signature(der_sig)
-        return bytes(r_int.to_bytes(32, "big") + s_int.to_bytes(32, "big"))
+        if self._algorithm in _EC_CURVE_PARAMS:
+            _, hash_name, coord_size, _ = _EC_CURVE_PARAMS[self._algorithm]
+            ec, utils, hashes, _ = _load_cryptography_ec()
+            der_sig = self._ec_private_key.sign(
+                signing_input, ec.ECDSA(getattr(hashes, hash_name)())
+            )
+            r_int, s_int = utils.decode_dss_signature(der_sig)
+            return bytes(r_int.to_bytes(coord_size, "big") + s_int.to_bytes(coord_size, "big"))
+        return bytes(self._mldsa_private_key.sign(signing_input))
 
     def mint(
         self,
@@ -260,21 +302,31 @@ class EphemeralJwtFactory:
             expected_sig = self._sign_bytes(signing_input)
             if not hmac.compare_digest(signature, expected_sig):
                 raise ValueError("JWT HS256 signature verification failed")
-        else:
-            if len(signature) != 64:
-                raise ValueError("JWT ES256 signature must be 64 raw bytes")
+        elif self._algorithm in _EC_CURVE_PARAMS:
+            _, hash_name, coord_size, _ = _EC_CURVE_PARAMS[self._algorithm]
+            expected_len = coord_size * 2
+            if len(signature) != expected_len:
+                raise ValueError(
+                    f"JWT {self._algorithm} signature must be {expected_len} raw bytes"
+                )
             ec, utils, hashes, exc_mod = _load_cryptography_ec()
-            r_int = int.from_bytes(signature[:32], "big")
-            s_int = int.from_bytes(signature[32:], "big")
+            r_int = int.from_bytes(signature[:coord_size], "big")
+            s_int = int.from_bytes(signature[coord_size:], "big")
             der_sig = utils.encode_dss_signature(r_int, s_int)
             try:
                 self._ec_private_key.public_key().verify(
                     der_sig,
                     signing_input,
-                    ec.ECDSA(hashes.SHA256()),
+                    ec.ECDSA(getattr(hashes, hash_name)()),
                 )
             except exc_mod.InvalidSignature as exc:
-                raise ValueError("JWT ES256 signature verification failed") from exc
+                raise ValueError(f"JWT {self._algorithm} signature verification failed") from exc
+        else:
+            _, exc_mod = _load_cryptography_mldsa()
+            try:
+                self._mldsa_private_key.public_key().verify(signature, signing_input)
+            except exc_mod.InvalidSignature as exc:
+                raise ValueError(f"JWT {self._algorithm} signature verification failed") from exc
 
         want_iss = self._issuer if expected_issuer is None else expected_issuer
         want_aud = self._audience if expected_audience is None else expected_audience
@@ -291,20 +343,34 @@ class EphemeralJwtFactory:
         return claims
 
     def jwks(self) -> dict[str, Any]:
-        """Export the public JWKS document for ES256 ephemeral factories."""
-        if self._algorithm != "ES256":
-            raise ValueError("JWKS public keys are only valid for asymmetric ES256 factories")
-        numbers = self._ec_private_key.public_key().public_numbers()
+        """Export the public JWKS document for asymmetric ephemeral factories."""
+        if self._algorithm == "HS256":
+            raise ValueError("JWKS public keys are only valid for asymmetric JWT factories")
+        if self._algorithm in _EC_CURVE_PARAMS:
+            _, _, coord_size, crv = _EC_CURVE_PARAMS[self._algorithm]
+            numbers = self._ec_private_key.public_key().public_numbers()
+            return {
+                "keys": [
+                    {
+                        "kty": "EC",
+                        "crv": crv,
+                        "kid": self._kid,
+                        "use": "sig",
+                        "alg": self._algorithm,
+                        "x": _b64url_encode(numbers.x.to_bytes(coord_size, "big")),
+                        "y": _b64url_encode(numbers.y.to_bytes(coord_size, "big")),
+                    }
+                ]
+            }
+        pub_raw = bytes(self._mldsa_private_key.public_key().public_bytes_raw())
         return {
             "keys": [
                 {
-                    "kty": "EC",
-                    "crv": "P-256",
+                    "kty": "AKP",
+                    "alg": self._algorithm,
                     "kid": self._kid,
                     "use": "sig",
-                    "alg": "ES256",
-                    "x": _b64url_encode(numbers.x.to_bytes(32, "big")),
-                    "y": _b64url_encode(numbers.y.to_bytes(32, "big")),
+                    "pub": _b64url_encode(pub_raw),
                 }
             ]
         }

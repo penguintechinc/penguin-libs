@@ -1,8 +1,8 @@
 """OpenAPI, frontend API-gap, webhook signature, and response-parity validators.
 
 Provides OpenAPI 3.x contract checks, a Python port of frontend-to-backend
-API-gap detection (including unprefixed SPA-fallback calls), HMAC/ES256 webhook
-verification with UUID/PII enforcement, and volatile-key parity comparison.
+API-gap detection (including unprefixed SPA-fallback calls), HMAC/ECC/ML-DSA
+webhook verification with UUID/PII enforcement, and volatile-key parity comparison.
 """
 
 from __future__ import annotations
@@ -49,8 +49,25 @@ DEFAULT_VOLATILE_KEYS: frozenset[str] = frozenset(
 )
 
 
+_SUPPORTED_WEBHOOK_ALGORITHMS: tuple[str, ...] = (
+    "HMAC-SHA256",
+    "ES384",
+    "ES512",
+    "ML-DSA-65",
+    "ML-DSA-87",
+)
+_EC_CURVE_PARAMS: dict[str, tuple[str, str, int]] = {
+    "ES384": ("SECP384R1", "SHA384", 48),
+    "ES512": ("SECP521R1", "SHA512", 66),
+}
+_MLDSA_KEY_CLASSES: dict[str, str] = {
+    "ML-DSA-65": "MLDSA65PrivateKey",
+    "ML-DSA-87": "MLDSA87PrivateKey",
+}
+
+
 def _load_cryptography_ec() -> tuple[Any, Any, Any, Any]:
-    """Import optional cryptography EC helpers lazily for ES256 webhooks."""
+    """Import optional cryptography EC helpers lazily for ES384/ES512 webhooks."""
     try:
         ec = importlib.import_module("cryptography.hazmat.primitives.asymmetric.ec")
         utils = importlib.import_module("cryptography.hazmat.primitives.asymmetric.utils")
@@ -58,9 +75,21 @@ def _load_cryptography_ec() -> tuple[Any, Any, Any, Any]:
         exc_mod = importlib.import_module("cryptography.exceptions")
     except ModuleNotFoundError as exc:
         raise RuntimeError(
-            "Optional dependency 'cryptography' is required for ES256 webhook signing"
+            "Optional dependency 'cryptography' is required for ES384/ES512 webhook signing"
         ) from exc
     return ec, utils, hashes, exc_mod
+
+
+def _load_cryptography_mldsa() -> tuple[Any, Any]:
+    """Import optional cryptography ML-DSA helpers lazily for ML-DSA-65/87 webhooks."""
+    try:
+        mldsa = importlib.import_module("cryptography.hazmat.primitives.asymmetric.mldsa")
+        exc_mod = importlib.import_module("cryptography.exceptions")
+    except ModuleNotFoundError as exc:
+        raise RuntimeError(
+            "Optional dependency 'cryptography' is required for ML-DSA-65/87 webhook signing"
+        ) from exc
+    return mldsa, exc_mod
 
 
 def validate_openapi_spec(spec: Mapping[str, Any]) -> CheckResult:
@@ -306,43 +335,56 @@ def check_frontend_api_gaps(
 class WebhookVerifier:
     """Webhook signer and verifier enforcing UUID-only payloads and zero PII.
 
-    Supports HMAC-SHA256 via stdlib and ES256 (EC P-256) via optional
-    `cryptography`, generating ephemeral in-memory keys when none are supplied.
+    Supports HMAC-SHA256 via stdlib and ES384 (P-384), ES512 (P-521), ML-DSA-65,
+    and ML-DSA-87 via optional `cryptography`, generating ephemeral in-memory
+    keys when none are supplied. Rejects ES256 and weaker algorithms.
     """
 
     def __init__(
         self,
         *,
-        algorithm: Literal["HMAC-SHA256", "ES256"] = "HMAC-SHA256",
+        algorithm: Literal["HMAC-SHA256", "ES384", "ES512", "ML-DSA-65", "ML-DSA-87"] = (
+            "HMAC-SHA256"
+        ),
         secret: bytes | None = None,
     ) -> None:
         """Initialize the webhook signer/verifier with ephemeral or supplied key material."""
-        if algorithm not in ("HMAC-SHA256", "ES256"):
+        if algorithm not in _SUPPORTED_WEBHOOK_ALGORITHMS:
             raise ValueError(f"Unsupported webhook algorithm {algorithm!r}")
         self._algorithm = algorithm
         self._hmac_secret: bytes | None = None
         self._ec_private_key: Any = None
+        self._mldsa_private_key: Any = None
         if algorithm == "HMAC-SHA256":
             self._hmac_secret = secret if secret is not None else secrets.token_bytes(32)
-        else:
+        elif algorithm in _EC_CURVE_PARAMS:
             ec, _, _, _ = _load_cryptography_ec()
-            self._ec_private_key = ec.generate_private_key(ec.SECP256R1())
+            curve_name = _EC_CURVE_PARAMS[algorithm][0]
+            self._ec_private_key = ec.generate_private_key(getattr(ec, curve_name)())
+        else:
+            mldsa, _ = _load_cryptography_mldsa()
+            cls_name = _MLDSA_KEY_CLASSES[algorithm]
+            self._mldsa_private_key = getattr(mldsa, cls_name).generate()
 
     def __repr__(self) -> str:
         """Return a redacted representation without key material."""
         return f"WebhookVerifier(algorithm={self._algorithm!r})"
 
     def sign(self, payload: bytes) -> str:
-        """Compute a hex HMAC-SHA256 or base64url ES256 signature over payload bytes."""
+        """Compute a hex HMAC-SHA256 or base64url ECC/ML-DSA signature over payload bytes."""
         if self._algorithm == "HMAC-SHA256":
             secret = self._hmac_secret
             if secret is None:
                 raise RuntimeError("HMAC secret unavailable")
             return hmac.new(secret, payload, hashlib.sha256).hexdigest()
-        ec, utils, hashes, _ = _load_cryptography_ec()
-        der = self._ec_private_key.sign(payload, ec.ECDSA(hashes.SHA256()))
-        r_int, s_int = utils.decode_dss_signature(der)
-        raw = r_int.to_bytes(32, "big") + s_int.to_bytes(32, "big")
+        if self._algorithm in _EC_CURVE_PARAMS:
+            _, hash_name, coord_size = _EC_CURVE_PARAMS[self._algorithm]
+            ec, utils, hashes, _ = _load_cryptography_ec()
+            der = self._ec_private_key.sign(payload, ec.ECDSA(getattr(hashes, hash_name)()))
+            r_int, s_int = utils.decode_dss_signature(der)
+            raw = r_int.to_bytes(coord_size, "big") + s_int.to_bytes(coord_size, "big")
+            return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+        raw = bytes(self._mldsa_private_key.sign(payload))
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
     def verify_signature(self, payload: bytes, signature: str) -> bool:
@@ -352,19 +394,29 @@ class WebhookVerifier:
         if self._algorithm == "HMAC-SHA256":
             expected = self.sign(payload)
             return hmac.compare_digest(expected, signature)
-        ec, utils, hashes, exc_mod = _load_cryptography_ec()
         padding = "=" * (-len(signature) % 4)
         try:
             raw = base64.urlsafe_b64decode(signature + padding)
         except ValueError:
             return False
-        if len(raw) != 64:
-            return False
-        r_int = int.from_bytes(raw[:32], "big")
-        s_int = int.from_bytes(raw[32:], "big")
-        der = utils.encode_dss_signature(r_int, s_int)
+        if self._algorithm in _EC_CURVE_PARAMS:
+            _, hash_name, coord_size = _EC_CURVE_PARAMS[self._algorithm]
+            if len(raw) != coord_size * 2:
+                return False
+            ec, utils, hashes, exc_mod = _load_cryptography_ec()
+            r_int = int.from_bytes(raw[:coord_size], "big")
+            s_int = int.from_bytes(raw[coord_size:], "big")
+            der = utils.encode_dss_signature(r_int, s_int)
+            try:
+                self._ec_private_key.public_key().verify(
+                    der, payload, ec.ECDSA(getattr(hashes, hash_name)())
+                )
+                return True
+            except exc_mod.InvalidSignature:
+                return False
+        _, exc_mod = _load_cryptography_mldsa()
         try:
-            self._ec_private_key.public_key().verify(der, payload, ec.ECDSA(hashes.SHA256()))
+            self._mldsa_private_key.public_key().verify(raw, payload)
             return True
         except exc_mod.InvalidSignature:
             return False

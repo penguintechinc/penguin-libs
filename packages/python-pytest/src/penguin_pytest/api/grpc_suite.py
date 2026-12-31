@@ -14,7 +14,23 @@ from typing import Any, Protocol
 from penguin_pytest.core.results import CheckResult, CheckStatus, GateReport
 
 _ALLOWED_TLS_VERSIONS = frozenset({"TLSv1.2", "TLSv1.3", "1.2", "1.3"})
-_ALLOWED_P256_CURVES = frozenset({"prime256v1", "secp256r1", "p-256", "p256"})
+_ALLOWED_TLS_CURVES = frozenset(
+    {
+        "x25519mlkem768",
+        "secp384r1mlkem1024",
+        "ml-kem-768",
+        "mlkem768",
+        "ml-kem-1024",
+        "mlkem1024",
+        "secp384r1",
+        "p-384",
+        "p384",
+        "secp521r1",
+        "p-521",
+        "p521",
+    }
+)
+_MIN_RSA_KEY_BITS = 4096
 
 
 class GrpcStatusCode(IntEnum):
@@ -224,10 +240,10 @@ class GrpcServiceSuite:
         self,
         *,
         require_mtls: bool = False,
-        require_ecc_p256: bool = True,
+        require_strong_curve: bool = True,
         require_spiffe_id: bool = True,
     ) -> CheckResult:
-        """Verify TLS 1.2+, optional ECC P-256 curve, mTLS, and SPIFFE identity."""
+        """Verify TLS 1.2+, ML-KEM hybrid/P-384+ curve, RSA-4096+, mTLS, and SPIFFE ID."""
         info = self._channel.tls_info()
         failures: list[str] = []
         checked = 0
@@ -241,11 +257,27 @@ class GrpcServiceSuite:
         if tls_version not in _ALLOWED_TLS_VERSIONS:
             failures.append(f"TLS version {tls_version!r} is below TLS 1.2 or missing")
 
-        if require_ecc_p256:
+        if require_strong_curve:
             checked += 1
             curve = str(info.get("curve", "")).strip().lower()
-            if curve not in _ALLOWED_P256_CURVES:
-                failures.append(f"ECC curve expected P-256 (prime256v1/secp256r1), got {curve!r}")
+            if curve not in _ALLOWED_TLS_CURVES:
+                failures.append(
+                    "TLS curve/KEM must be ML-KEM hybrid or ECC P-384/P-521 "
+                    f"(P-256 and weaker curves are prohibited), got {curve!r}"
+                )
+
+        raw_rsa_bits = info.get("rsa_key_bits")
+        is_rsa = str(info.get("key_type", "")).strip().lower() == "rsa"
+        if raw_rsa_bits is not None or is_rsa:
+            checked += 1
+            if isinstance(raw_rsa_bits, bool) or not isinstance(raw_rsa_bits, int):
+                failures.append(
+                    f"RSA key size must be an integer >= {_MIN_RSA_KEY_BITS}, got {raw_rsa_bits!r}"
+                )
+            elif raw_rsa_bits < _MIN_RSA_KEY_BITS:
+                failures.append(
+                    f"RSA key size must be >= {_MIN_RSA_KEY_BITS} bits, got {raw_rsa_bits}"
+                )
 
         if require_mtls:
             checked += 1
@@ -320,7 +352,7 @@ class GrpcServiceSuite:
         status_cases: Sequence[GrpcStatusCase] = (),
         services: Sequence[str] = ("",),
         require_mtls: bool = False,
-        require_ecc_p256: bool = True,
+        require_strong_curve: bool = True,
         require_spiffe_id: bool = True,
     ) -> GateReport:
         """Run health, mandatory JWT, TLS/SPIFFE, and optional status contracts."""
@@ -333,7 +365,7 @@ class GrpcServiceSuite:
         report.add(
             self.check_tls_and_spiffe(
                 require_mtls=require_mtls,
-                require_ecc_p256=require_ecc_p256,
+                require_strong_curve=require_strong_curve,
                 require_spiffe_id=require_spiffe_id,
             )
         )

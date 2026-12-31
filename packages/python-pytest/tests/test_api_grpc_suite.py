@@ -30,7 +30,7 @@ class _FakeGrpcChannel:
         self.tls: dict[str, Any] = {
             "tls_enabled": True,
             "tls_version": "TLSv1.3",
-            "curve": "prime256v1",
+            "curve": "x25519mlkem768",
             "mtls_enabled": True,
             "spiffe_id": "spiffe://penguintech.io/alpha/api",
         }
@@ -141,13 +141,14 @@ def test_grpc_suite_failure_branches() -> None:
     channel.tls = {
         "tls_enabled": False,
         "tls_version": "TLSv1.1",
-        "curve": "secp384r1",
+        "curve": "prime256v1",
         "mtls_enabled": False,
         "spiffe_id": "https://not-spiffe",
     }
     tls_res = suite.check_tls_and_spiffe(require_mtls=True)
     assert tls_res.status is CheckStatus.FAIL
     assert tls_res.items_checked == 5
+    assert "ML-KEM hybrid or ECC P-384/P-521" in tls_res.message
 
     assert suite.check_status_contracts([]).status is CheckStatus.FAIL
     bad_case = GrpcStatusCase(
@@ -157,3 +158,81 @@ def test_grpc_suite_failure_branches() -> None:
         expected_code=GrpcStatusCode.OK,
     )
     assert suite.check_status_contracts([bad_case]).status is CheckStatus.FAIL
+
+
+@pytest.mark.parametrize(
+    "curve",
+    [
+        "x25519mlkem768",
+        "secp384r1mlkem1024",
+        "ml-kem-768",
+        "mlkem768",
+        "ml-kem-1024",
+        "mlkem1024",
+        "secp384r1",
+        "p-384",
+        "p384",
+        "secp521r1",
+        "p-521",
+        "p521",
+    ],
+)
+def test_grpc_suite_accepts_strong_curves_and_kem(curve: str) -> None:
+    channel = _FakeGrpcChannel("tok-abc")
+    channel.tls["curve"] = curve
+    suite = GrpcServiceSuite(channel, service_name="api", auth_token="tok-abc")
+    res = suite.check_tls_and_spiffe(require_mtls=True)
+    assert res.status is CheckStatus.PASS
+
+
+@pytest.mark.parametrize("weak_curve", ["prime256v1", "secp256r1", "p-256", "p256", "x25519", ""])
+def test_grpc_suite_rejects_p256_and_weaker_curves(weak_curve: str) -> None:
+    channel = _FakeGrpcChannel("tok-abc")
+    channel.tls["curve"] = weak_curve
+    suite = GrpcServiceSuite(channel, service_name="api", auth_token="tok-abc")
+    res = suite.check_tls_and_spiffe(require_mtls=True)
+    assert res.status is CheckStatus.FAIL
+    assert "P-256 and weaker curves are prohibited" in res.message
+
+    relaxed = suite.check_tls_and_spiffe(require_mtls=True, require_strong_curve=False)
+    assert relaxed.status is CheckStatus.PASS
+
+
+def test_grpc_suite_rsa_key_size_enforcement() -> None:
+    channel = _FakeGrpcChannel("tok-abc")
+    suite = GrpcServiceSuite(channel, service_name="api", auth_token="tok-abc")
+
+    channel.tls["key_type"] = "rsa"
+    channel.tls["rsa_key_bits"] = 4096
+    assert suite.check_tls_and_spiffe(require_mtls=True).status is CheckStatus.PASS
+
+    for bad_bits in (2048, 3072, 0, True, False, "4096", None):
+        channel.tls = {
+            "tls_enabled": True,
+            "tls_version": "TLSv1.3",
+            "curve": "secp384r1",
+            "mtls_enabled": True,
+            "spiffe_id": "spiffe://penguintech.io/alpha/api",
+            "key_type": "rsa",
+            "rsa_key_bits": bad_bits,
+        }
+        res = suite.check_tls_and_spiffe(require_mtls=True)
+        assert res.status is CheckStatus.FAIL
+        assert "RSA key size" in res.message
+
+    channel.tls.pop("rsa_key_bits")
+    missing_res = suite.check_tls_and_spiffe(require_mtls=True)
+    assert missing_res.status is CheckStatus.FAIL
+    assert "RSA key size" in missing_res.message
+
+    channel.tls = {
+        "tls_enabled": True,
+        "tls_version": "TLSv1.3",
+        "curve": "secp521r1",
+        "mtls_enabled": True,
+        "spiffe_id": "spiffe://penguintech.io/alpha/api",
+        "rsa_key_bits": 2048,
+    }
+    res_no_type = suite.check_tls_and_spiffe(require_mtls=True)
+    assert res_no_type.status is CheckStatus.FAIL
+    assert "2048" in res_no_type.message

@@ -106,7 +106,7 @@ def test_check_frontend_api_gaps() -> None:
     assert empty.result.items_checked == 0
 
 
-def test_webhook_verifier_hmac_and_es256() -> None:
+def test_webhook_verifier_hmac_ecc_and_mldsa() -> None:
     payload = {
         "event_id": str(uuid.uuid4()),
         "tenant_id": str(uuid.uuid4()),
@@ -114,7 +114,7 @@ def test_webhook_verifier_hmac_and_es256() -> None:
     }
     raw = json.dumps(payload).encode("utf-8")
 
-    for alg in ("HMAC-SHA256", "ES256"):
+    for alg in ("HMAC-SHA256", "ES384", "ES512", "ML-DSA-65", "ML-DSA-87"):
         verifier = WebhookVerifier(algorithm=alg)
         assert "secret" not in repr(verifier).lower()
         sig = verifier.sign(raw)
@@ -132,9 +132,10 @@ def test_webhook_verifier_hmac_and_es256() -> None:
         assert res.passed is True
         assert len(delivered) == 1
 
-    es = WebhookVerifier(algorithm="ES256")
-    assert es.verify_signature(raw, "!!!not-base64!!!") is False
-    assert es.verify_signature(raw, "AQID") is False
+    for asym_alg in ("ES384", "ES512", "ML-DSA-65", "ML-DSA-87"):
+        asym_v = WebhookVerifier(algorithm=asym_alg)
+        assert asym_v.verify_signature(raw, "!!!not-base64!!!") is False
+        assert asym_v.verify_signature(raw, "AQID") is False
 
     hmac_v = WebhookVerifier(algorithm="HMAC-SHA256")
     assert (
@@ -184,15 +185,18 @@ def test_webhook_verifier_hmac_and_es256() -> None:
             max_enqueue_ms=0,
         )
     with pytest.raises(ValueError, match="Unsupported"):
+        WebhookVerifier(algorithm="ES256")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="Unsupported"):
         WebhookVerifier(algorithm="MD5")  # type: ignore[arg-type]
-    with (
-        patch(
-            "penguin_pytest.api.contracts.importlib.import_module",
-            side_effect=ModuleNotFoundError("cryptography"),
-        ),
-        pytest.raises(RuntimeError, match="cryptography"),
-    ):
-        WebhookVerifier(algorithm="ES256")
+    for missing_alg in ("ES384", "ML-DSA-65"):
+        with (
+            patch(
+                "penguin_pytest.api.contracts.importlib.import_module",
+                side_effect=ModuleNotFoundError("cryptography"),
+            ),
+            pytest.raises(RuntimeError, match="cryptography"),
+        ):
+            WebhookVerifier(algorithm=missing_alg)
 
 
 def test_parity_normalizer_and_comparison() -> None:

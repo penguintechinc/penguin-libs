@@ -10,6 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from typing import Literal
 
 import pytest
 
@@ -420,8 +421,10 @@ def test_authorization_code_pkce_device_code_and_refresh_replay_revocation() -> 
         )
 
 
-def test_oauth2_validation_errors_and_optional_es256() -> None:
-    """Validate constructor guards, stopped access, and optional ES256 JWKS mode."""
+def test_oauth2_validation_errors_and_asymmetric_jwks() -> None:
+    """Validate constructor guards, stopped access, and ECC/ML-DSA JWKS modes."""
+    with pytest.raises(ValueError, match="Unsupported algorithm"):
+        MockOAuth2Server(algorithm="ES256")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="Unsupported algorithm"):
         MockOAuth2Server(algorithm="RS256")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="access_ttl_seconds"):
@@ -444,13 +447,27 @@ def test_oauth2_validation_errors_and_optional_es256() -> None:
         has_crypto = False
 
     if has_crypto:
-        with MockOAuth2Server(algorithm="ES256") as oauth:
-            st, jwks = _req(oauth.jwks_url)
-            assert st == 200
-            keys = jwks["keys"]
-            assert isinstance(keys, list)
-            assert keys[0]["kty"] == "EC"
-            assert keys[0]["alg"] == "ES256"
+        asym_cases: tuple[
+            tuple[Literal["ES384", "ES512", "ML-DSA-65", "ML-DSA-87"], str, str, str | None],
+            ...,
+        ] = (
+            ("ES384", "EC", "crv", "P-384"),
+            ("ES512", "EC", "crv", "P-521"),
+            ("ML-DSA-65", "AKP", "pub", None),
+            ("ML-DSA-87", "AKP", "pub", None),
+        )
+        for alg, expected_kty, extra_key, extra_val in asym_cases:
+            with MockOAuth2Server(algorithm=alg) as oauth:
+                st, jwks = _req(oauth.jwks_url)
+                assert st == 200
+                keys = jwks["keys"]
+                assert isinstance(keys, list)
+                assert keys[0]["kty"] == expected_kty
+                assert keys[0]["alg"] == alg
+                if extra_val is not None:
+                    assert keys[0][extra_key] == extra_val
+                else:
+                    assert keys[0][extra_key]
     else:
-        with pytest.raises(RuntimeError, match="cryptography"), MockOAuth2Server(algorithm="ES256"):
+        with pytest.raises(RuntimeError, match="cryptography"), MockOAuth2Server(algorithm="ES384"):
             pass
