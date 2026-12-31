@@ -5,6 +5,30 @@ All notable changes to `penguin-security` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-31
+
+### Added
+
+- Post-quantum cryptography module (`penguin_security.crypto.pqc`) with
+  ML-KEM-768/1024 (FIPS 203 KEM) and ML-DSA-65/87 (FIPS 204 signatures),
+  plus key serialization/deserialization helpers.
+- P-384 and P-521 elliptic curve classical fallback APIs
+  (`generate_ec_keypair`, `ecdh_exchange`, `ecdsa_sign`, `ecdsa_verify`,
+  `load_ec_public_key`, `load_ec_private_key`).
+- Versioned hybrid encryption (`0x01` ML-KEM-768, `0x02` ML-KEM-1024,
+  `0x03` P-384 ECDH, `0x04` P-521 ECDH + AES-256-GCM) with header and KEM
+  ciphertext/ephemeral public key bound as AES-GCM AAD.
+
+### Changed
+
+- Bumped `cryptography>=50.0.0` in the `crypto` and `dev` optional extras
+  to support ML-KEM and ML-DSA.
+
+### Removed
+
+- Removed legacy X25519 and Ed25519 helpers and rejected P-256 (and any
+  curve other than P-384/P-521) across ECC and hybrid encryption APIs.
+
 ## [0.1.1] - 2026-09-28
 
 First PyPI release. `0.1.0` was tagged but never published — the
