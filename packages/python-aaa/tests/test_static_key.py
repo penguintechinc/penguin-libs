@@ -6,7 +6,7 @@ import jwt
 import pytest
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
 from penguin_aaa.authn.static_key import (
     StaticKeyConfig,
@@ -19,15 +19,14 @@ ISSUER = "squawk-manager"
 AUDIENCE = "squawk"
 
 
-def _gen_es256_pem() -> tuple[str, str]:
-    key = ec.generate_private_key(ec.SECP256R1(), default_backend())
-    priv = key.private_bytes(
+def _key_to_pems(key: object) -> tuple[str, str]:
+    priv = key.private_bytes(  # type: ignore[attr-defined]
         encoding=serialization.Encoding.PEM,
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption(),
     ).decode()
     pub = (
-        key.public_key()
+        key.public_key()  # type: ignore[attr-defined]
         .public_bytes(
             encoding=serialization.Encoding.PEM,
             format=serialization.PublicFormat.SubjectPublicKeyInfo,
@@ -37,9 +36,13 @@ def _gen_es256_pem() -> tuple[str, str]:
     return priv, pub
 
 
+def _gen_es384_pem() -> tuple[str, str]:
+    return _key_to_pems(ec.generate_private_key(ec.SECP384R1(), default_backend()))
+
+
 @pytest.fixture(scope="module")
 def keypair() -> tuple[str, str]:
-    return _gen_es256_pem()
+    return _gen_es384_pem()
 
 
 def _payload(**overrides: object) -> dict:
@@ -57,7 +60,7 @@ def _payload(**overrides: object) -> dict:
     return payload
 
 
-def _token(private_pem: str, algorithm: str = "ES256", **overrides: object) -> str:
+def _token(private_pem: str, algorithm: str = "ES384", **overrides: object) -> str:
     return jwt.encode(_payload(**overrides), private_pem, algorithm=algorithm)
 
 
@@ -69,7 +72,11 @@ def _verifier(public_pem: str, **config_overrides: object) -> StaticKeyVerifier:
 
 
 class TestValidTokens:
-    def test_valid_es256_token_returns_claims(self, keypair):
+    def test_default_algorithms(self):
+        config = StaticKeyConfig(issuer=ISSUER, audience=AUDIENCE)
+        assert config.algorithms == ["ES384", "ES512", "RS256"]
+
+    def test_valid_es384_token_returns_claims(self, keypair):
         priv, pub = keypair
         claims = _verifier(pub).validate_token(_token(priv))
         assert isinstance(claims, Claims)
@@ -89,7 +96,7 @@ class TestValidTokens:
 class TestFailClosed:
     def test_wrong_key_rejected(self, keypair):
         _priv, pub = keypair
-        attacker_priv, _ = _gen_es256_pem()
+        attacker_priv, _ = _gen_es384_pem()
         with pytest.raises(jwt.InvalidSignatureError):
             _verifier(pub).validate_token(_token(attacker_priv))
 
@@ -100,9 +107,28 @@ class TestFailClosed:
         with pytest.raises(jwt.PyJWTError):
             _verifier(pub).validate_token(forged)
 
-    def test_hs256_not_configurable(self):
+    @pytest.mark.parametrize("alg", ["HS256", "HS384", "HS512", "ES256"])
+    def test_forbidden_algorithm_not_configurable(self, alg: str):
         with pytest.raises(ValueError, match="not allowed"):
-            StaticKeyConfig(issuer=ISSUER, audience=AUDIENCE, algorithms=["HS256"])
+            StaticKeyConfig(issuer=ISSUER, audience=AUDIENCE, algorithms=[alg])
+
+    def test_p256_public_key_rejected(self):
+        priv, pub = _key_to_pems(ec.generate_private_key(ec.SECP256R1(), default_backend()))
+        token = _token(priv, algorithm="ES256")
+        with pytest.raises(ValueError, match="P-256"):
+            _verifier(pub).validate_token(token)
+        assert _verifier(pub).verify_or_none(token) is None
+
+    def test_rsa_2048_public_key_rejected(self):
+        priv, pub = _key_to_pems(rsa.generate_private_key(public_exponent=65537, key_size=2048))
+        token = _token(priv, algorithm="RS256")
+        with pytest.raises(ValueError, match="4096"):
+            _verifier(pub).validate_token(token)
+
+    def test_ed25519_public_key_rejected(self):
+        _priv, pub = _key_to_pems(ed25519.Ed25519PrivateKey.generate())
+        with pytest.raises(ValueError, match="prohibited"):
+            _verifier(pub).validate_token("a.b.c")
 
     def test_expired_rejected(self, keypair):
         priv, pub = keypair
@@ -125,7 +151,7 @@ class TestFailClosed:
         priv, pub = keypair
         payload = _payload()
         del payload["tenant"]
-        token = jwt.encode(payload, priv, algorithm="ES256")
+        token = jwt.encode(payload, priv, algorithm="ES384")
         with pytest.raises(jwt.MissingRequiredClaimError):
             _verifier(pub).validate_token(token)
 
@@ -149,7 +175,7 @@ class TestFailClosed:
 
     def test_verify_or_none_returns_none_on_failure(self, keypair):
         _priv, pub = keypair
-        attacker_priv, _ = _gen_es256_pem()
+        attacker_priv, _ = _gen_es384_pem()
         assert _verifier(pub).verify_or_none(_token(attacker_priv)) is None
         assert _verifier(pub).verify_or_none("not-a-jwt") is None
 
@@ -177,7 +203,7 @@ class TestKeyLoading:
     def test_call_time_key_rotation(self, keypair, monkeypatch):
         """With no pinned key, the env key is read on every verification."""
         priv1, pub1 = keypair
-        priv2, pub2 = _gen_es256_pem()
+        priv2, pub2 = _gen_es384_pem()
 
         verifier = StaticKeyVerifier(StaticKeyConfig(issuer=ISSUER, audience=AUDIENCE))
 

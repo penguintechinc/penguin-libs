@@ -8,12 +8,15 @@ from pydantic import BaseModel, Field, field_validator
 MAX_SUBJECT_LENGTH: int = 256
 MAX_TOKEN_SIZE: int = 8192
 
+MIN_RSA_KEY_BITS: int = 4096
+DEFAULT_SIGNING_ALGORITHM: str = "ES384"
+
 ALLOWED_RP_ALGORITHMS: frozenset[str] = frozenset(
-    {"RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512"}
+    {"ES384", "ES512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512"}
 )
 
 ALLOWED_PROVIDER_ALGORITHMS: frozenset[str] = frozenset(
-    {"RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512"}
+    {"ES384", "ES512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512"}
 )
 
 

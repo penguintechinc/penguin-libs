@@ -15,7 +15,7 @@ import jwt
 from jwt import PyJWKClient
 
 from penguin_aaa.authn.types import ALLOWED_RP_ALGORITHMS, Claims
-from penguin_aaa.hardening.validators import validate_https_url
+from penguin_aaa.hardening.validators import validate_https_url, validate_key_strength
 
 
 @dataclass(slots=True)
@@ -27,7 +27,7 @@ class OIDCRPConfig:
     client_secret: str
     redirect_url: str
     scopes: list[str] = field(default_factory=lambda: ["openid", "profile", "email"])
-    algorithms: list[str] = field(default_factory=lambda: ["RS256"])
+    algorithms: list[str] = field(default_factory=lambda: ["ES384", "ES512", "RS256"])
     clock_skew: timedelta = field(default_factory=lambda: timedelta(seconds=30))
 
     def __post_init__(self) -> None:
@@ -107,6 +107,7 @@ class OIDCRelyingParty:
         assert self._jwks_client is not None
         assert self._discovery is not None
         signing_key = self._jwks_client.get_signing_key_from_jwt(raw_token)
+        validate_key_strength(signing_key.key)
 
         skew_seconds = int(self._config.clock_skew.total_seconds())
         payload = jwt.decode(

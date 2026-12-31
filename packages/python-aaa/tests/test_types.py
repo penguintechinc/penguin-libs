@@ -8,8 +8,10 @@ from pydantic import ValidationError
 from penguin_aaa.authn.types import (
     ALLOWED_PROVIDER_ALGORITHMS,
     ALLOWED_RP_ALGORITHMS,
+    DEFAULT_SIGNING_ALGORITHM,
     MAX_SUBJECT_LENGTH,
     MAX_TOKEN_SIZE,
+    MIN_RSA_KEY_BITS,
     Claims,
     TokenSet,
 )
@@ -40,17 +42,32 @@ class TestConstants:
 
     def test_allowed_rp_algorithms_excludes_hmac(self):
         assert "HS256" not in ALLOWED_RP_ALGORITHMS
+        assert "HS384" not in ALLOWED_RP_ALGORITHMS
+        assert "HS512" not in ALLOWED_RP_ALGORITHMS
         assert "none" not in ALLOWED_RP_ALGORITHMS
 
     def test_allowed_provider_algorithms_excludes_hmac(self):
         assert "HS256" not in ALLOWED_PROVIDER_ALGORITHMS
+        assert "HS384" not in ALLOWED_PROVIDER_ALGORITHMS
+        assert "HS512" not in ALLOWED_PROVIDER_ALGORITHMS
         assert "none" not in ALLOWED_PROVIDER_ALGORITHMS
 
-    def test_allowed_rp_algorithms_contains_rs256(self):
-        assert "RS256" in ALLOWED_RP_ALGORITHMS
+    def test_allowed_algorithms_exclude_es256(self):
+        assert "ES256" not in ALLOWED_RP_ALGORITHMS
+        assert "ES256" not in ALLOWED_PROVIDER_ALGORITHMS
 
-    def test_allowed_provider_algorithms_contains_es256(self):
-        assert "ES256" in ALLOWED_PROVIDER_ALGORITHMS
+    def test_allowed_rp_algorithms_contains_rs256_and_es384(self):
+        assert "RS256" in ALLOWED_RP_ALGORITHMS
+        assert "ES384" in ALLOWED_RP_ALGORITHMS
+        assert "ES512" in ALLOWED_RP_ALGORITHMS
+
+    def test_allowed_provider_algorithms_contains_es384_and_es512(self):
+        assert "ES384" in ALLOWED_PROVIDER_ALGORITHMS
+        assert "ES512" in ALLOWED_PROVIDER_ALGORITHMS
+
+    def test_pqc_ecc_constants(self):
+        assert MIN_RSA_KEY_BITS == 4096
+        assert DEFAULT_SIGNING_ALGORITHM == "ES384"
 
 
 class TestClaims:

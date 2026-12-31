@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING, Any
 
 import jwt
 
-from penguin_aaa.authn.types import ALLOWED_PROVIDER_ALGORITHMS, Claims, TokenSet
+from penguin_aaa.authn.types import (
+    ALLOWED_PROVIDER_ALGORITHMS,
+    DEFAULT_SIGNING_ALGORITHM,
+    Claims,
+    TokenSet,
+)
 from penguin_aaa.crypto.keystore import KeyStore
 from penguin_aaa.hardening.validators import validate_algorithm, validate_https_url
 
@@ -22,7 +27,7 @@ class OIDCProviderConfig:
 
     issuer: str
     audiences: list[str]
-    algorithm: str = "RS256"
+    algorithm: str = DEFAULT_SIGNING_ALGORITHM
     token_ttl: timedelta = field(
         default_factory=lambda: timedelta(minutes=15),
         metadata={

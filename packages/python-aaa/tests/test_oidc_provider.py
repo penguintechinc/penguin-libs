@@ -28,7 +28,7 @@ def _make_claims() -> Claims:
 
 
 def _make_provider(
-    algorithm: str = "RS256",
+    algorithm: str = "ES384",
     token_ttl: timedelta = timedelta(hours=1),
 ) -> tuple[OIDCProvider, MemoryKeyStore]:
     config = OIDCProviderConfig(
@@ -41,13 +41,18 @@ def _make_provider(
     return OIDCProvider(config, keystore), keystore
 
 
+@pytest.fixture(scope="module")
+def rsa_4096_provider() -> tuple[OIDCProvider, MemoryKeyStore]:
+    return _make_provider(algorithm="RS256")
+
+
 class TestOIDCProviderConfig:
     def test_valid_config(self):
         config = OIDCProviderConfig(
             issuer="https://auth.example.com",
             audiences=["api.example.com"],
         )
-        assert config.algorithm == "RS256"
+        assert config.algorithm == "ES384"
         assert config.token_ttl == timedelta(minutes=15)
         assert config.max_token_ttl == timedelta(hours=1)
         assert config.refresh_ttl == timedelta(hours=24)
@@ -73,20 +78,13 @@ class TestOIDCProviderConfig:
                 audiences=[],
             )
 
-    def test_hs256_algorithm_rejected(self):
+    @pytest.mark.parametrize("alg", ["HS256", "HS384", "HS512", "none", "ES256"])
+    def test_forbidden_algorithm_rejected(self, alg: str):
         with pytest.raises(ValueError, match="explicitly forbidden"):
             OIDCProviderConfig(
                 issuer="https://auth.example.com",
                 audiences=["api"],
-                algorithm="HS256",
-            )
-
-    def test_none_algorithm_rejected(self):
-        with pytest.raises(ValueError, match="explicitly forbidden"):
-            OIDCProviderConfig(
-                issuer="https://auth.example.com",
-                audiences=["api"],
-                algorithm="none",
+                algorithm=alg,
             )
 
 
@@ -101,12 +99,12 @@ class TestOIDCProviderIssueTokenSet:
         assert token_set.expires_in == 3600
 
     def test_access_token_is_valid_jwt(self):
-        provider, keystore = _make_provider()
+        provider, _ = _make_provider()
         token_set = provider.issue_token_set(_make_claims())
 
         # Decode without verification to inspect structure
         header = jwt.get_unverified_header(token_set.access_token)
-        assert header["alg"] == "RS256"
+        assert header["alg"] == "ES384"
         assert "kid" in header
 
     def test_access_token_contains_expected_claims(self):
@@ -114,13 +112,13 @@ class TestOIDCProviderIssueTokenSet:
         claims = _make_claims()
         token_set = provider.issue_token_set(claims)
 
-        signing_key, kid = keystore.get_signing_key()
+        signing_key, _ = keystore.get_signing_key()
         public_key = signing_key.public_key()
 
         payload = jwt.decode(
             token_set.access_token,
             public_key,
-            algorithms=["RS256"],
+            algorithms=["ES384"],
             audience=["api.example.com"],
         )
         assert payload["sub"] == "user-abc"
@@ -138,7 +136,7 @@ class TestOIDCProviderIssueTokenSet:
         payload = jwt.decode(
             token_set.id_token,
             public_key,
-            algorithms=["RS256"],
+            algorithms=["ES384"],
             audience=["api.example.com"],
         )
         assert payload["sub"] == "user-abc"
@@ -156,8 +154,8 @@ class TestOIDCProviderIssueTokenSet:
         token_set = provider.issue_token_set(_make_claims())
         assert token_set.expires_in == 900
 
-    def test_ec_algorithm_produces_valid_token(self):
-        provider, keystore = _make_provider(algorithm="ES256")
+    def test_es512_algorithm_produces_valid_token(self):
+        provider, keystore = _make_provider(algorithm="ES512")
         token_set = provider.issue_token_set(_make_claims())
 
         signing_key, _ = keystore.get_signing_key()
@@ -166,7 +164,24 @@ class TestOIDCProviderIssueTokenSet:
         payload = jwt.decode(
             token_set.access_token,
             public_key,
-            algorithms=["ES256"],
+            algorithms=["ES512"],
+            audience=["api.example.com"],
+        )
+        assert payload["sub"] == "user-abc"
+
+    def test_rsa_4096_algorithm_produces_valid_token(
+        self, rsa_4096_provider: tuple[OIDCProvider, MemoryKeyStore]
+    ):
+        provider, keystore = rsa_4096_provider
+        token_set = provider.issue_token_set(_make_claims())
+
+        signing_key, _ = keystore.get_signing_key()
+        public_key = signing_key.public_key()
+
+        payload = jwt.decode(
+            token_set.access_token,
+            public_key,
+            algorithms=["RS256"],
             audience=["api.example.com"],
         )
         assert payload["sub"] == "user-abc"
@@ -198,9 +213,9 @@ class TestOIDCProviderDiscoveryDocument:
         assert doc["jwks_uri"] == "https://auth.example.com/.well-known/jwks.json"
 
     def test_discovery_document_algorithm(self):
-        provider, _ = _make_provider(algorithm="ES256")
+        provider, _ = _make_provider(algorithm="ES512")
         doc = provider.discovery_document()
-        assert "ES256" in doc["id_token_signing_alg_values_supported"]
+        assert "ES512" in doc["id_token_signing_alg_values_supported"]
 
 
 class TestOIDCProviderJwks:
@@ -209,4 +224,5 @@ class TestOIDCProviderJwks:
         jwks = provider.jwks()
         assert "keys" in jwks
         assert len(jwks["keys"]) >= 1
-        assert jwks["keys"][0]["kty"] == "RSA"
+        assert jwks["keys"][0]["kty"] == "EC"
+        assert jwks["keys"][0]["crv"] == "P-384"
