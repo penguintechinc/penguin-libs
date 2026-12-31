@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import threading
 import uuid
 from collections.abc import Generator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import patch
 
 import pytest
@@ -166,7 +167,12 @@ def auth_server() -> Generator[tuple[str, EphemeralJwtFactory, _AuthState, str, 
         thread.join(timeout=2.0)
 
 
-def test_ephemeral_jwt_factory_hs256_and_es256() -> None:
+def _b64url_len(value: str) -> int:
+    padding = "=" * (-len(value) % 4)
+    return len(base64.urlsafe_b64decode(value + padding))
+
+
+def test_ephemeral_jwt_factory_hs256_ecc_and_mldsa() -> None:
     now = {"t": 1_700_000_000.0}
     hs = EphemeralJwtFactory(algorithm="HS256", clock_fn=lambda: now["t"])
     tok = hs.mint_bundle("admin", teams=("t1",))
@@ -181,15 +187,47 @@ def test_ephemeral_jwt_factory_hs256_and_es256() -> None:
     with pytest.raises(ValueError, match="JWKS"):
         hs.jwks()
 
-    es = EphemeralJwtFactory(algorithm="ES256", clock_fn=lambda: now["t"])
-    es_tok = es.mint(scopes=("items:read",))
-    assert es.verify(es_tok)["scope"] == "items:read"
-    jwks = es.jwks()
-    assert jwks["keys"][0]["crv"] == "P-256"
-    with pytest.raises(ValueError, match="signature"):
-        es.verify(es_tok[:-4] + "AAAA")
-    with pytest.raises(ValueError, match="64 raw bytes"):
-        es.verify(es_tok.rsplit(".", 1)[0] + ".AQID")
+    ec_cases: tuple[tuple[Literal["ES384", "ES512"], str, int], ...] = (
+        ("ES384", "P-384", 48),
+        ("ES512", "P-521", 66),
+    )
+    for ec_alg, expected_crv, coord_size in ec_cases:
+        ec_factory = EphemeralJwtFactory(algorithm=ec_alg, clock_fn=lambda: now["t"])
+        ec_tok = ec_factory.mint(scopes=("items:read",))
+        assert ec_factory.verify(ec_tok)["scope"] == "items:read"
+        jwks = ec_factory.jwks()
+        jwk = jwks["keys"][0]
+        assert jwk["kty"] == "EC"
+        assert jwk["crv"] == expected_crv
+        assert jwk["alg"] == ec_alg
+        assert jwk["use"] == "sig"
+        assert _b64url_len(jwk["x"]) == coord_size
+        assert _b64url_len(jwk["y"]) == coord_size
+        assert _b64url_len(ec_tok.rsplit(".", 1)[1]) == coord_size * 2
+        with pytest.raises(ValueError, match="signature"):
+            ec_factory.verify(ec_tok[:-4] + "AAAA")
+        with pytest.raises(ValueError, match=f"{coord_size * 2} raw bytes"):
+            ec_factory.verify(ec_tok.rsplit(".", 1)[0] + ".AQID")
+
+    pqc_cases: tuple[tuple[Literal["ML-DSA-65", "ML-DSA-87"], int], ...] = (
+        ("ML-DSA-65", 1952),
+        ("ML-DSA-87", 2592),
+    )
+    for pqc_alg, expected_pub_len in pqc_cases:
+        pqc_factory = EphemeralJwtFactory(algorithm=pqc_alg, clock_fn=lambda: now["t"])
+        pqc_tok = pqc_factory.mint(scopes=("items:write",))
+        assert pqc_factory.verify(pqc_tok)["scope"] == "items:write"
+        jwks = pqc_factory.jwks()
+        jwk = jwks["keys"][0]
+        assert jwk["kty"] == "AKP"
+        assert jwk["alg"] == pqc_alg
+        assert jwk["kid"] == pqc_factory.kid
+        assert jwk["use"] == "sig"
+        assert _b64url_len(jwk["pub"]) == expected_pub_len
+        with pytest.raises(ValueError, match="signature"):
+            pqc_factory.verify(pqc_tok[:-4] + "AAAA")
+        with pytest.raises(ValueError, match="signature"):
+            pqc_factory.verify(pqc_tok.rsplit(".", 1)[0] + ".AQID")
 
     with pytest.raises(ValueError, match="expired"):
         hs.verify(hs.mint_expired())
@@ -206,16 +244,19 @@ def test_ephemeral_jwt_factory_hs256_and_es256() -> None:
     with pytest.raises(ValueError, match="Unknown scope bundle"):
         hs.mint_bundle("superuser")
     with pytest.raises(ValueError, match="Unsupported"):
+        EphemeralJwtFactory(algorithm="ES256")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="Unsupported"):
         EphemeralJwtFactory(algorithm="RS256")  # type: ignore[arg-type]
 
-    with (
-        patch(
-            "penguin_pytest.api.auth_tenancy.importlib.import_module",
-            side_effect=ModuleNotFoundError("cryptography"),
-        ),
-        pytest.raises(RuntimeError, match="cryptography"),
-    ):
-        EphemeralJwtFactory(algorithm="ES256")
+    for missing_alg in ("ES384", "ML-DSA-65"):
+        with (
+            patch(
+                "penguin_pytest.api.auth_tenancy.importlib.import_module",
+                side_effect=ModuleNotFoundError("cryptography"),
+            ),
+            pytest.raises(RuntimeError, match="cryptography"),
+        ):
+            EphemeralJwtFactory(algorithm=missing_alg)
 
 
 def test_scope_allows_and_full_auth_matrix(

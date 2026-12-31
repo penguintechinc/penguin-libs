@@ -1,8 +1,9 @@
 """Loopback mock OAuth2/OIDC provider with DCR and rotating refresh tokens.
 
 Reuses `EphemeralJwtFactory` with per-run ephemeral signing keys (stdlib HS256
-by default, or asymmetric ES256 when optional `cryptography` is installed) and
-never hardcodes secrets or exposes symmetric key material over `/jwks.json`.
+by default, or asymmetric ES384/ES512/ML-DSA-65/ML-DSA-87 when optional
+`cryptography` is installed) and never hardcodes secrets or exposes symmetric key
+material over `/jwks.json`.
 """
 
 from __future__ import annotations
@@ -43,6 +44,13 @@ _SUPPORTED_SCOPES: tuple[str, ...] = (
 _BEARER_TYPE_VALUE = "Bearer"
 _POST_AUTH_METHOD = "client_secret_post"
 _KEY_CLIENT_EXPIRES = "client_secret_expires_at"
+_SUPPORTED_ALGORITHMS: tuple[Literal["HS256", "ES384", "ES512", "ML-DSA-65", "ML-DSA-87"], ...] = (
+    "HS256",
+    "ES384",
+    "ES512",
+    "ML-DSA-65",
+    "ML-DSA-87",
+)
 
 
 def _sha256_digest(value: str) -> bytes:
@@ -160,24 +168,26 @@ class MockOAuth2Server:
 
     Default `HS256` mode uses stdlib-only ephemeral per-run keys via
     `EphemeralJwtFactory` and serves public key metadata on `/jwks.json` without
-    leaking symmetric key material. Pass `algorithm="ES256"` (with optional
-    `cryptography` installed) to serve verifiable EC P-256 public JWKs.
+    leaking symmetric key material. Pass `ES384`, `ES512`, `ML-DSA-65`, or
+    `ML-DSA-87` (with optional `cryptography` installed) to serve verifiable
+    public JWKs. ES256 and weaker algorithms are rejected.
     """
 
     def __init__(
         self,
         *,
-        algorithm: Literal["HS256", "ES256"] = "HS256",
+        algorithm: Literal["HS256", "ES384", "ES512", "ML-DSA-65", "ML-DSA-87"] = "HS256",
         audience: str = "penguintech-api",
         access_ttl_seconds: int = 3600,
         clock_fn: Callable[[], float] = time.time,
     ) -> None:
         """Initialize mock provider settings without binding a port until start."""
-        if algorithm not in ("HS256", "ES256"):
-            raise ValueError(f"Unsupported algorithm {algorithm!r}; use 'HS256' or 'ES256'")
+        if algorithm not in _SUPPORTED_ALGORITHMS:
+            allowed = ", ".join(repr(a) for a in _SUPPORTED_ALGORITHMS)
+            raise ValueError(f"Unsupported algorithm {algorithm!r}; use one of {allowed}")
         if isinstance(access_ttl_seconds, bool) or access_ttl_seconds <= 0:
             raise ValueError(f"access_ttl_seconds must be positive, got {access_ttl_seconds!r}")
-        self._algorithm: Literal["HS256", "ES256"] = algorithm
+        self._algorithm: Literal["HS256", "ES384", "ES512", "ML-DSA-65", "ML-DSA-87"] = algorithm
         self._audience = audience
         self._access_ttl = access_ttl_seconds
         self._clock_fn = clock_fn
@@ -459,9 +469,9 @@ class MockOAuth2Server:
         )
 
     def _handle_jwks(self, req: RecordedRequest) -> ScriptedResponse:
-        """Serve public EC JWKs for ES256 or non-secret key metadata for HS256."""
+        """Serve public JWKs for asymmetric algorithms or metadata only for HS256."""
         jwt_factory = self._require_jwt()
-        if self._algorithm == "ES256":
+        if self._algorithm != "HS256":
             return ScriptedResponse.json(jwt_factory.jwks())
         # Symmetric secret key material (`k`) is intentionally withheld from HTTP responses.
         return ScriptedResponse.json(
