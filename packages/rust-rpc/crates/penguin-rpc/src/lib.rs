@@ -111,9 +111,11 @@ mod tests {
     }
 
     fn generate_self_signed() -> (CertificateDer<'static>, PrivateKeyDer<'static>) {
-        let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
-        let der = cert.cert.der().clone();
-        let key = PrivateKeyDer::try_from(cert.key_pair.serialize_der()).unwrap();
+        let params = rcgen::CertificateParams::new(vec!["localhost".to_string()]).unwrap();
+        let key_pair = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
+        let cert = params.self_signed(&key_pair).unwrap();
+        let der = cert.der().clone();
+        let key = PrivateKeyDer::try_from(key_pair.serialize_der()).unwrap();
         (der, key)
     }
 
@@ -124,6 +126,14 @@ mod tests {
     #[test]
     fn version_matches_workspace() {
         assert_eq!(VERSION, "0.1.0");
+    }
+
+    #[test]
+    fn aws_lc_rs_prefers_x25519mlkem768_kx_group() {
+        assert_eq!(
+            rustls::crypto::aws_lc_rs::default_provider().kx_groups[0].name(),
+            rustls::NamedGroup::X25519MLKEM768
+        );
     }
 
     #[test]

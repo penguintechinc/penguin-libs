@@ -3,9 +3,10 @@
 
 //! Zero-trust TLS 1.3 configuration for HTTP/3 servers and clients.
 //!
-//! Enforces TLS 1.3 only, disables 0-RTT early data, sets ALPN `h3`, supports
-//! optional mTLS client certificate verification, and redacts private key
-//! material in `Debug` output.
+//! Enforces TLS 1.3 only, uses `aws-lc-rs` with hybrid `X25519MLKEM768`
+//! preferred key exchange, disables 0-RTT early data, sets ALPN `h3`,
+//! supports optional mTLS client certificate verification, and redacts private
+//! key material in `Debug` output.
 
 use std::fmt;
 use std::sync::Arc;
@@ -85,7 +86,8 @@ impl TlsConfig {
         self.client_ca_certs.is_some()
     }
 
-    /// Builds a validated `rustls::ServerConfig` enforcing TLS 1.3, ALPN `h3`,
+    /// Builds a validated `rustls::ServerConfig` enforcing TLS 1.3 with
+    /// `aws-lc-rs` (hybrid `X25519MLKEM768` preferred key exchange), ALPN `h3`,
     /// and disabled 0-RTT.
     pub fn build_server_config(&self) -> Result<rustls::ServerConfig, H3Error> {
         if self.cert_chain.is_empty() {
@@ -94,8 +96,7 @@ impl TlsConfig {
             ));
         }
 
-        #[allow(deprecated)] // ring crate intentionally pinned for this transport
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let builder = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
             .with_protocol_versions(&[&rustls::version::TLS13])
             .map_err(|e| H3Error::Tls(e.to_string()))?;
@@ -184,7 +185,8 @@ impl ClientTlsConfig {
         self.client_identity.is_some()
     }
 
-    /// Builds a validated `rustls::ClientConfig` enforcing TLS 1.3, ALPN `h3`,
+    /// Builds a validated `rustls::ClientConfig` enforcing TLS 1.3 with
+    /// `aws-lc-rs` (hybrid `X25519MLKEM768` preferred key exchange), ALPN `h3`,
     /// and disabled 0-RTT.
     pub fn build_client_config(&self) -> Result<rustls::ClientConfig, H3Error> {
         if self.root_certs.is_empty() {
@@ -193,8 +195,7 @@ impl ClientTlsConfig {
             ));
         }
 
-        #[allow(deprecated)] // ring crate intentionally pinned for this transport
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut roots = RootCertStore::empty();
         for cert in &self.root_certs {
             roots

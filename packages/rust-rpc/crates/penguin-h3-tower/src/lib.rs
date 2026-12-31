@@ -52,18 +52,18 @@ mod tests {
     fn generate_test_pki() -> TestPki {
         let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
         ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-        let ca_key = rcgen::KeyPair::generate().unwrap();
+        let ca_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
         let ca_cert = ca_params.self_signed(&ca_key).unwrap();
 
         let server_params = rcgen::CertificateParams::new(vec!["localhost".to_string()]).unwrap();
-        let server_key = rcgen::KeyPair::generate().unwrap();
+        let server_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
         let server_cert = server_params
             .signed_by(&server_key, &ca_cert, &ca_key)
             .unwrap();
 
         let client_params =
             rcgen::CertificateParams::new(vec!["client.localhost".to_string()]).unwrap();
-        let client_key = rcgen::KeyPair::generate().unwrap();
+        let client_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
         let client_cert = client_params
             .signed_by(&client_key, &ca_cert, &ca_key)
             .unwrap();
@@ -80,6 +80,14 @@ mod tests {
     #[test]
     fn version_matches_workspace() {
         assert_eq!(VERSION, "0.1.0");
+    }
+
+    #[test]
+    fn aws_lc_rs_prefers_x25519mlkem768_kx_group() {
+        assert_eq!(
+            rustls::crypto::aws_lc_rs::default_provider().kx_groups[0].name(),
+            rustls::NamedGroup::X25519MLKEM768
+        );
     }
 
     #[test]
