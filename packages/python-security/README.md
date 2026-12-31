@@ -16,14 +16,16 @@ from penguin_security import ...
 
 ## Crypto (optional)
 
-`penguin_security.crypto` provides symmetric/hybrid encryption, key
-derivation (Argon2id, HKDF), ECC (X25519/Ed25519), hashing, and per-tenant
-envelope encryption (`penguin_security.crypto.envelope`). It was formerly
-the standalone `penguin-crypto` package.
+`penguin_security.crypto` provides symmetric encryption (AES-256-GCM), key
+derivation (Argon2id, HKDF), post-quantum cryptography (ML-KEM-768/1024,
+ML-DSA-65/87), classical fallback ECC (P-384/P-521 only; X25519, Ed25519,
+and P-256 removed), versioned hybrid encryption (`0x01` ML-KEM-768, `0x02`
+ML-KEM-1024, `0x03` P-384 ECDH, `0x04` P-521 ECDH + AES-256-GCM), hashing,
+and per-tenant envelope encryption (`penguin_security.crypto.envelope`). It
+was formerly the standalone `penguin-crypto` package.
 
-These primitives depend on `cryptography` and `argon2-cffi`, which are
-**not** installed with the base package. Install the `crypto` extra to use
-them:
+These primitives depend on `cryptography>=50.0.0` (for PQC support) and
+`argon2-cffi`. Install the `crypto` extra to use them:
 
 ```bash
 pip install "penguin-security[crypto]"
