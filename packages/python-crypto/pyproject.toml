@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "penguin-crypto"
-version = "0.1.0"
+version = "0.1.1"
 description = "PenguinTech cryptographic utilities"
 readme = "README.md"
 license = {text = "MIT"}
@@ -17,7 +17,7 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3.13",
 ]
-dependencies = ["cryptography>=42.0.0", "argon2-cffi>=23.1.0"]
+dependencies = ["cryptography>=50.0.0", "argon2-cffi>=23.1.0"]
 
 [project.optional-dependencies]
 dev = [

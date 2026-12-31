@@ -23,7 +23,11 @@
 > history only -- no new features, and PyPI publishing is disabled. The
 > content below describes the pre-migration API.
 
-PenguinTech cryptographic utilities: symmetric/hybrid/ECC primitives plus
+PenguinTech cryptographic utilities (`v0.1.1`, `cryptography>=50.0.0`):
+symmetric, PQC (`ML-KEM-768`/`ML-KEM-1024`, `ML-DSA-65`/`ML-DSA-87`),
+classical fallback ECC (`P-384`/`P-521` only; X25519/Ed25519/P-256 removed),
+and versioned hybrid encryption (`0x01` ML-KEM-768, `0x02` ML-KEM-1024,
+`0x03` P-384 ECDH, `0x04` P-521 ECDH + AES-256-GCM with header+KEM AAD), plus
 per-tenant envelope encryption (AES-256-GCM field encryption, KMS DEK
 wrap/unwrap providers, a bounded/epoch-checked DEK cache, and HKDF blind
 indexes) per the Waddles v3 tenant-envelope-encryption design.
