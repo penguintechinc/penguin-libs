@@ -1,8 +1,8 @@
-//! Shared JWT claim set validated/issued by every ES256 consumer.
+//! Shared JWT claim set validated/issued by every consumer.
 
 use serde::{Deserialize, Serialize};
 
-/// Standard validated claims shared by every ES256 consumer of this crate
+/// Standard validated claims shared by every consumer of this crate
 /// — unifies `node-agent`'s `MachineJwtClaims`
 /// (`sub`/`aud`/`iss`/`iat`/`exp`/`scope`) and `testserver-rs`'s inline
 /// verify-only `Claims` (`sub`/`tenant`/`scope`/`roles`/`exp`). Mirrors the
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// `sub`/`iss`/`aud`/`iat`/`exp`/`scope` are structurally required — a
 /// token missing any of them fails to deserialize, and so fails
-/// verification before [`crate::Es256Verifier`]'s own required-claim check
+/// verification before [`crate::JwtVerifier`]'s own required-claim check
 /// even runs. `tenant`/`teams`/`roles` default to absent/empty for
 /// services (e.g. `node-agent`'s machine-to-machine enrollment tokens)
 /// that don't carry them.

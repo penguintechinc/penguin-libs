@@ -1,21 +1,19 @@
-//! SPKI public-key parsing and algorithm auto-detection for
-//! [`crate::Es256Verifier`].
+//! SPKI public-key and PKCS#8 private-key parsing and algorithm
+//! auto-detection for [`crate::JwtVerifier`] and [`crate::JwtSigner`].
 //!
-//! Extracts the raw key bytes `ring`/`p521` need directly from an
-//! SPKI-wrapped PEM public key, and identifies which of the five accepted
-//! JWS algorithms (`ES256`/`ES384`/`ES512`/`EdDSA`/`RS256`) the key
-//! corresponds to from its `AlgorithmIdentifier` OID — and, for EC keys,
-//! the named-curve parameter OID — never from caller-supplied
-//! configuration. A verifier's accepted algorithm is exactly what the key
-//! material cryptographically is; there is no code path where a verifier
-//! built from an EC key could be coaxed into RSA verification (or vice
-//! versa) by a relabeled token.
+//! Extracts the raw key bytes `aws-lc-rs`/`p521` need directly from an
+//! SPKI-wrapped PEM public key, and identifies which of the three accepted
+//! JWS algorithms (`ES384`/`ES512`/`RS256`) the key corresponds to from
+//! its `AlgorithmIdentifier` OID — and, for EC keys, the named-curve
+//! parameter OID — never from caller-supplied configuration. ECC curves
+//! at or below 256 bits (`P-256`/`ES256` and `Ed25519`/`EdDSA`) are
+//! explicitly rejected on both public and private keys.
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use der::asn1::{ObjectIdentifier, UintRef};
+use der::asn1::{AnyRef, ObjectIdentifier, OctetStringRef, UintRef};
 use der::{Decode, Reader};
-use spki::SubjectPublicKeyInfoRef;
+use spki::{AlgorithmIdentifierRef, SubjectPublicKeyInfoRef};
 
 use crate::error::AaaError;
 
@@ -26,29 +24,39 @@ const OID_P521: &str = "1.3.132.0.35";
 const OID_ED25519: &str = "1.3.101.112";
 const OID_RSA_ENCRYPTION: &str = "1.2.840.113549.1.1.1";
 
+const MSG_P256_BLOCKED: &str = "EC P-256 (ES256) is blocked: ECC curves at or below P-256 are \
+                               compromised; use P-384 (ES384) or P-521 (ES512)";
+const MSG_ED25519_BLOCKED: &str = "Ed25519 (EdDSA) is blocked: ECC curves at or below 256 bits are \
+                                   compromised; use P-384 (ES384) or P-521 (ES512)";
+
 /// Minimum RSA modulus size this crate accepts for `RS256` verification.
 /// RSA is the *legacy* backup path only — 4096-bit is the platform's RSA
 /// floor (see the crate README's crypto-backend policy). A key below this
-/// is rejected at [`crate::Es256VerifierBuilder::build`] time, not
-/// deferred to a per-token check.
+/// is rejected at [`crate::JwtVerifierBuilder::build`] time, not deferred
+/// to a per-token check.
 pub const RSA_MIN_MODULUS_BITS: usize = 4096;
 
-/// A public key identified as one of the five algorithms this crate
+/// A public key identified as one of the three algorithms this crate
 /// accepts, carrying the raw bytes the matching verification backend
 /// needs (already extracted from the SPKI wrapper).
 pub(crate) enum DetectedKey {
-    /// ECDSA P-256 — raw uncompressed SEC1 point (ring's expected format).
-    Es256(Vec<u8>),
-    /// ECDSA P-384 — raw uncompressed SEC1 point.
+    /// ECDSA P-384 — raw uncompressed SEC1 point (`aws-lc-rs` format).
     Es384(Vec<u8>),
-    /// ECDSA P-521 — raw uncompressed SEC1 point. `ring` has no P-521
-    /// support, so this is verified via the `p521` crate directly instead.
+    /// ECDSA P-521 — raw uncompressed SEC1 point. Verified via the `p521`
+    /// crate directly.
     Es512(Vec<u8>),
-    /// Ed25519 — raw 32-byte public point.
-    EdDsa(Vec<u8>),
     /// RSA (legacy backup) — raw PKCS#1 `RSAPublicKey` DER; modulus bit
     /// length already validated `>= RSA_MIN_MODULUS_BITS`.
     Rs256(Vec<u8>),
+}
+
+/// A PKCS#8 EC private key identified as one of the two signing
+/// algorithms this crate supports (`ES384`/`ES512`).
+pub(crate) enum DetectedPrivateKey {
+    /// ECDSA P-384 signing key.
+    Es384(p384::ecdsa::SigningKey),
+    /// ECDSA P-521 signing key.
+    Es512(p521::ecdsa::SigningKey),
 }
 
 /// Minimal PKCS#1 `RSAPublicKey ::= SEQUENCE { modulus, publicExponent }`
@@ -69,13 +77,36 @@ impl<'a> Decode<'a> for RsaPublicKeyRef<'a> {
     }
 }
 
-/// Strips PEM armor (`-----BEGIN ...-----` / `-----END ...-----`) and
-/// base64 (standard, padded)-decodes the body. Generic across key types,
-/// since this crate must inspect the SPKI structure itself before it
-/// knows which typed decoder (if any) to hand the DER to.
-fn pem_to_der(pem: &str) -> Result<Vec<u8>, AaaError> {
-    const BEGIN: &str = "-----BEGIN PUBLIC KEY-----";
-    const END: &str = "-----END PUBLIC KEY-----";
+/// Minimal PKCS#8 `PrivateKeyInfo` / RFC 5958 `OneAsymmetricKey` wrapper
+/// decoded only far enough to inspect `privateKeyAlgorithm` and enforce
+/// curve policy before delegating full key decoding to `p384`/`p521`.
+struct PrivateKeyInfoRef<'a> {
+    algorithm: AlgorithmIdentifierRef<'a>,
+}
+
+impl<'a> Decode<'a> for PrivateKeyInfoRef<'a> {
+    fn decode<R: Reader<'a>>(reader: &mut R) -> der::Result<Self> {
+        reader.sequence(|seq| {
+            let _version = UintRef::decode(seq)?;
+            let algorithm = AlgorithmIdentifierRef::decode(seq)?;
+            let _private_key = OctetStringRef::decode(seq)?;
+            // Consume optional trailing attributes [0] / publicKey [1] in
+            // OneAsymmetricKey (v2) so `from_der` accepts valid v2 keys.
+            while !seq.is_finished() {
+                let _ = AnyRef::decode(seq)?;
+            }
+            Ok(Self { algorithm })
+        })
+    }
+}
+
+/// Strips PEM armor (`-----BEGIN <label>-----` / `-----END <label>-----`)
+/// and base64 (standard, padded)-decodes the body. Generic across key
+/// types so this crate can inspect the ASN.1 wrapper itself before
+/// handing the DER to a typed decoder.
+fn pem_to_der(pem: &str, label: &str) -> Result<Vec<u8>, AaaError> {
+    let begin = format!("-----BEGIN {label}-----");
+    let end = format!("-----END {label}-----");
     let lines: Vec<&str> = pem
         .lines()
         .map(str::trim)
@@ -84,16 +115,16 @@ fn pem_to_der(pem: &str) -> Result<Vec<u8>, AaaError> {
     let (Some(first), Some(last)) = (lines.first(), lines.last()) else {
         return Err(AaaError::InvalidKey("empty PEM".to_string()));
     };
-    if lines.len() < 3 || *first != BEGIN || *last != END {
-        return Err(AaaError::InvalidKey(
-            "expected a single '-----BEGIN PUBLIC KEY-----' PEM block".to_string(),
-        ));
+    if lines.len() < 3 || *first != begin || *last != end {
+        return Err(AaaError::InvalidKey(format!(
+            "expected a single '{begin}' PEM block"
+        )));
     }
     let inner = &lines[1..lines.len() - 1];
     if inner.iter().any(|l| l.starts_with("-----")) {
-        return Err(AaaError::InvalidKey(
-            "PEM must contain exactly one PUBLIC KEY block".to_string(),
-        ));
+        return Err(AaaError::InvalidKey(format!(
+            "PEM must contain exactly one {label} block"
+        )));
     }
     let body: String = inner.concat();
     STANDARD
@@ -101,12 +132,13 @@ fn pem_to_der(pem: &str) -> Result<Vec<u8>, AaaError> {
         .map_err(|e| AaaError::InvalidKey(format!("invalid PEM base64: {e}")))
 }
 
-/// Parses an SPKI-wrapped public key PEM and identifies which of the five
-/// accepted algorithms it corresponds to. Rejects any other key type (EC
-/// curve other than P-256/P-384/P-521, RSA under the 4096-bit minimum, or
-/// anything else) with a descriptive [`AaaError::InvalidKey`].
+/// Parses an SPKI-wrapped public key PEM and identifies which of the three
+/// accepted algorithms (`ES384`/`ES512`/`RS256`) it corresponds to.
+/// Explicitly blocks `P-256` (`ES256`) and `Ed25519` (`EdDSA`), and
+/// rejects any other unsupported key type or RSA key under the 4096-bit
+/// minimum with a descriptive [`AaaError::InvalidKey`].
 pub(crate) fn detect(pem: &str) -> Result<DetectedKey, AaaError> {
-    let der_bytes = pem_to_der(pem)?;
+    let der_bytes = pem_to_der(pem, "PUBLIC KEY")?;
     let spki = SubjectPublicKeyInfoRef::try_from(der_bytes.as_slice())
         .map_err(|e| AaaError::InvalidKey(format!("invalid SPKI DER: {e}")))?;
     let raw = spki.subject_public_key.raw_bytes().to_vec();
@@ -119,18 +151,18 @@ pub(crate) fn detect(pem: &str) -> Result<DetectedKey, AaaError> {
             .decode_as()
             .map_err(|e| AaaError::InvalidKey(format!("EC curve parameter not an OID: {e}")))?;
         if curve_oid == ObjectIdentifier::new_unwrap(OID_P256) {
-            Ok(DetectedKey::Es256(raw))
+            Err(AaaError::InvalidKey(MSG_P256_BLOCKED.to_string()))
         } else if curve_oid == ObjectIdentifier::new_unwrap(OID_P384) {
             Ok(DetectedKey::Es384(raw))
         } else if curve_oid == ObjectIdentifier::new_unwrap(OID_P521) {
             Ok(DetectedKey::Es512(raw))
         } else {
             Err(AaaError::InvalidKey(format!(
-                "unsupported EC curve {curve_oid} (only P-256/P-384/P-521 accepted)"
+                "unsupported EC curve {curve_oid} (only P-384/P-521 accepted)"
             )))
         }
     } else if spki.algorithm.oid == ObjectIdentifier::new_unwrap(OID_ED25519) {
-        Ok(DetectedKey::EdDsa(raw))
+        Err(AaaError::InvalidKey(MSG_ED25519_BLOCKED.to_string()))
     } else if spki.algorithm.oid == ObjectIdentifier::new_unwrap(OID_RSA_ENCRYPTION) {
         // `from_der` decodes and then requires the input fully consumed
         // (rejects trailing data, equivalent to `SliceReader::finish`).
@@ -146,8 +178,51 @@ pub(crate) fn detect(pem: &str) -> Result<DetectedKey, AaaError> {
         Ok(DetectedKey::Rs256(raw))
     } else {
         Err(AaaError::InvalidKey(format!(
-            "unsupported public key algorithm {} (only ES256/ES384/ES512/EdDSA/RS256 accepted)",
+            "unsupported public key algorithm {} (only ES384/ES512/RS256 accepted)",
             spki.algorithm.oid
+        )))
+    }
+}
+
+/// Parses a PKCS#8 `PRIVATE KEY` PEM (`OneAsymmetricKey`/`PrivateKeyInfo`)
+/// to detect the elliptic curve and enforce ECC policy before constructing
+/// a [`p384::ecdsa::SigningKey`] or [`p521::ecdsa::SigningKey`].
+/// Explicitly rejects `P-256` (`ES256`) and `Ed25519` (`EdDSA`).
+pub(crate) fn detect_private_ec_key(pem: &str) -> Result<DetectedPrivateKey, AaaError> {
+    let der_bytes = pem_to_der(pem, "PRIVATE KEY")?;
+    let info = PrivateKeyInfoRef::from_der(&der_bytes)
+        .map_err(|e| AaaError::InvalidKey(format!("invalid PKCS#8 DER: {e}")))?;
+
+    if info.algorithm.oid == ObjectIdentifier::new_unwrap(OID_EC_PUBLIC_KEY) {
+        let curve_oid: ObjectIdentifier = info
+            .algorithm
+            .parameters
+            .ok_or_else(|| AaaError::InvalidKey("EC key missing curve parameters".to_string()))?
+            .decode_as()
+            .map_err(|e| AaaError::InvalidKey(format!("EC curve parameter not an OID: {e}")))?;
+        if curve_oid == ObjectIdentifier::new_unwrap(OID_P256) {
+            Err(AaaError::InvalidKey(MSG_P256_BLOCKED.to_string()))
+        } else if curve_oid == ObjectIdentifier::new_unwrap(OID_P384) {
+            let signing_key =
+                <p384::ecdsa::SigningKey as p384::pkcs8::DecodePrivateKey>::from_pkcs8_pem(pem)
+                    .map_err(|e| AaaError::InvalidKey(e.to_string()))?;
+            Ok(DetectedPrivateKey::Es384(signing_key))
+        } else if curve_oid == ObjectIdentifier::new_unwrap(OID_P521) {
+            let signing_key =
+                <p521::ecdsa::SigningKey as p521::pkcs8::DecodePrivateKey>::from_pkcs8_pem(pem)
+                    .map_err(|e| AaaError::InvalidKey(e.to_string()))?;
+            Ok(DetectedPrivateKey::Es512(signing_key))
+        } else {
+            Err(AaaError::InvalidKey(format!(
+                "unsupported EC curve {curve_oid} (only P-384/P-521 accepted)"
+            )))
+        }
+    } else if info.algorithm.oid == ObjectIdentifier::new_unwrap(OID_ED25519) {
+        Err(AaaError::InvalidKey(MSG_ED25519_BLOCKED.to_string()))
+    } else {
+        Err(AaaError::InvalidKey(format!(
+            "unsupported private key algorithm {} (only ES384/ES512 accepted)",
+            info.algorithm.oid
         )))
     }
 }
@@ -182,9 +257,10 @@ mod tests {
         let one = format!("{BEGIN}\nAAAA\n{END}");
         let two = format!("{one}\n{one}");
         let cert = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----";
-        assert!(pem_to_der("").is_err());
-        assert!(pem_to_der(cert).is_err());
-        assert!(pem_to_der(&two).is_err());
-        assert!(pem_to_der(&one).is_ok());
+        assert!(pem_to_der("", "PUBLIC KEY").is_err());
+        assert!(pem_to_der(cert, "PUBLIC KEY").is_err());
+        assert!(pem_to_der(&two, "PUBLIC KEY").is_err());
+        assert!(pem_to_der(&one, "PUBLIC KEY").is_ok());
+        assert!(pem_to_der(&one, "PRIVATE KEY").is_err());
     }
 }
