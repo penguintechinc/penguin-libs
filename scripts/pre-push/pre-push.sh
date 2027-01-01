@@ -1,24 +1,20 @@
 #!/usr/bin/env bash
+# Pre-push gate: offline Helm validation only. There is no local alpha cluster;
+# alpha deploys happen in the CI deploy path (dal2alpha), never from a push hook.
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
-echo "=== Pre-push: K8s Alpha E2E Tests ==="
+echo "=== Pre-push: Helm validation (offline) ==="
 
-if ! command -v kubectl &>/dev/null && ! command -v microk8s &>/dev/null; then
-  echo "ERROR: kubectl/microk8s not found."
-  echo "Alpha E2E tests are required before pushing. Install MicroK8s or Docker Desktop K8s."
+if ! command -v helm &>/dev/null; then
+  echo "ERROR: helm not found; install helm to push."
   exit 1
 fi
 
-echo "Running alpha deploy..."
-make k8s-alpha-deploy
-
-echo "Running alpha E2E tests..."
-make k8s-alpha-test
-
-echo "Cleaning up..."
-make k8s-cleanup
+make helm-lint
+make helm-template-alpha >/dev/null
+make helm-template-beta >/dev/null
 
 echo "=== Pre-push checks passed ==="

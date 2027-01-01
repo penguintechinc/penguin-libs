@@ -67,12 +67,6 @@ Project requires **90%+ test coverage**. Current state has critical gaps in both
 | react-sidebar | NO TESTS | 0% | New split - needs full test suite |
 | react-testutils | ⚠️ HAS TESTS | ? | Cannot run tests (workspace jsdom issue blocks all React) |
 
-### Flutter Packages
-
-| Package | Status | Coverage | Notes |
-|---------|--------|----------|-------|
-| flutter_libs | ⚠️ HAS TESTS | ? | Cannot test (requires flutter toolchain) |
-
 ---
 
 ## Critical Issues
@@ -195,12 +189,9 @@ go test -v ./...
 
 # React
 npm run test -w @penguintechinc/react-*
-
-# Flutter
-flutter test --coverage
 ```
 
 ---
 
 *Report generated: 2026-04-23*
-*Test environment: macOS, Python 3.14, Node 24, Go 1.24, Flutter stable*
+*Test environment: macOS, Python 3.14, Node 24, Go 1.24*

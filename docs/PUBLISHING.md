@@ -17,7 +17,6 @@ All packages are published automatically via GitHub Actions when version tags ar
 | python-utils | PyPI | penguin-utils | `python-utils-v*` | ✅ Active |
 | go-common | GitHub (go get) | github.com/penguintechinc/penguin-libs/packages/go-common | `v*` (validation only) | ✅ Active |
 | go-h3 | GitHub (go get) | github.com/penguintechinc/penguin-libs/packages/go-h3 | `v*` (validation only) | ✅ Active |
-| flutter_libs | pub.dev | flutter_libs | `flutter-libs-v*` | ⚠️ Dry-run only |
 | python-rpc | PyPI | penguin-rpc | `penguin-rpc-v*` | 🔜 Not yet published |
 | go-rpc | GitHub (go get) | github.com/penguintechinc/penguin-libs/packages/go-rpc | `go-rpc-v*` (validation only) | 🔜 Not yet published |
 | rust-rpc (penguin-rpc) | crates.io | penguin-rpc | `rust-rpc-v*` | 🔜 Not yet published |
@@ -153,37 +152,6 @@ go get github.com/penguintechinc/penguin-libs/packages/go-common@v1.2.3
 go get github.com/penguintechinc/penguin-libs/packages/go-h3@v1.2.3
 ```
 
-### Flutter Packages
-
-**Registry**: pub.dev (dry-run mode)
-**Authentication**: Not configured yet
-
-Currently runs in dry-run mode only. To enable full publishing:
-
-1. Set up pub.dev credentials in GitHub Secrets
-2. Add credentials to workflow
-3. Remove `--dry-run` flag from publish step
-
-```bash
-cd packages/flutter_libs
-
-# Update version in pubspec.yaml
-vim pubspec.yaml  # Change version: X.Y.Z
-
-# Commit and tag
-git add pubspec.yaml
-git commit -m "chore: Bump flutter_libs to vX.Y.Z"
-git tag flutter-libs-vX.Y.Z
-git push origin flutter-libs-vX.Y.Z
-```
-
-**Workflow steps:**
-1. Setup Flutter 3.24.x
-2. Install dependencies with `flutter pub get`
-3. Run analyzer with `flutter analyze`
-4. Run tests with `flutter test`
-5. Dry-run publish with `dart pub publish --dry-run`
-
 ## Troubleshooting
 
 ### Failed Python Publishing
@@ -235,10 +203,10 @@ git push origin python-libs-v1.0.1
 
 Before publishing a new version:
 
-- [ ] Update version in package metadata (pyproject.toml, package.json, pubspec.yaml)
+- [ ] Update version in package metadata (pyproject.toml, package.json)
 - [ ] Update CHANGELOG.md in package directory
-- [ ] Run tests locally: `npm test`, `pytest`, `go test`, `flutter test`
-- [ ] Run linting: `npm run lint`, `ruff check`, `flutter analyze`
+- [ ] Run tests locally: `npm test`, `pytest`, `go test`
+- [ ] Run linting: `npm run lint`, `ruff check`
 - [ ] Verify builds locally: `npm run build`, `python -m build`, `go build`
 - [ ] Update README.md if API changes
 - [ ] Commit all changes

@@ -243,13 +243,6 @@ if $check_react_libs; then
   cd packages/react-libs && npm test && cd "$REPO_ROOT"
 fi
 
-echo "=== Step 5: K8s Smoke Tests ==="
-if command -v kubectl &>/dev/null || command -v microk8s &>/dev/null; then
-  echo "K8s detected — running alpha smoke tests..."
-  make k8s-alpha-deploy
-  make k8s-cleanup
-else
-  echo "kubectl/microk8s not found — skipping K8s smoke tests (run locally before pushing to main)."
-fi
+# K8s smoke tests removed: no local alpha cluster; alpha deploys run in CI (dal2alpha).
 
 echo "=== All pre-commit checks passed ==="

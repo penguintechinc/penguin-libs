@@ -147,13 +147,13 @@ kubectl exec -n myapp deploy/flask-backend -- pytest tests/live/
 
 ```bash
 # Delete existing alpha deployment (always do this before smoke tests)
-kubectl delete --context local-alpha -k k8s/kustomize/overlays/alpha
+kubectl delete --context dal2alpha -k k8s/kustomize/overlays/alpha
 
 # Wait for pods to terminate
-kubectl get pods --context local-alpha -n {product} --watch
+kubectl get pods --context dal2alpha -n {product} --watch
 
 # Then deploy fresh
-kubectl apply --context local-alpha -k k8s/kustomize/overlays/alpha
+kubectl apply --context dal2alpha -k k8s/kustomize/overlays/alpha
 ```
 
 **Exception:** Skip the cleanup only when you explicitly need to test upgrade behavior or persistence across deployments.
@@ -205,7 +205,7 @@ docker build -t flask-backend:test ./services/flask-backend
 
 # 2. Deploy to local K8s cluster
 echo "Deploying to Kubernetes..."
-kubectl apply --context local-alpha -f - <<EOF
+kubectl apply --context dal2alpha -f - <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
@@ -230,7 +230,7 @@ sleep 10
 
 # 3. Health check
 echo "Checking health endpoint..."
-kubectl exec --context local-alpha pod/flask-backend-smoke-test -- python3 -c "
+kubectl exec --context dal2alpha pod/flask-backend-smoke-test -- python3 -c "
 import http.client
 conn = http.client.HTTPConnection('localhost', 5000)
 conn.request('GET', '/healthz')
@@ -242,15 +242,15 @@ print('✓ Health check passed')
 
 # 4. Run unit tests
 echo "Running unit tests..."
-kubectl exec --context local-alpha pod/flask-backend-smoke-test -- pytest tests/unit -v
+kubectl exec --context dal2alpha pod/flask-backend-smoke-test -- pytest tests/unit -v
 
 # 5. Run basic integration tests
 echo "Running integration tests..."
-kubectl exec --context local-alpha pod/flask-backend-smoke-test -- pytest tests/integration/test_api_basic.py -v
+kubectl exec --context dal2alpha pod/flask-backend-smoke-test -- pytest tests/integration/test_api_basic.py -v
 
 # 6. API endpoint smoke tests
 echo "Testing API endpoints..."
-kubectl exec --context local-alpha pod/flask-backend-smoke-test -- python3 -c "
+kubectl exec --context dal2alpha pod/flask-backend-smoke-test -- python3 -c "
 import http.client, json
 conn = http.client.HTTPConnection('localhost', 5000)
 
@@ -268,7 +268,7 @@ print('✓ Users endpoint responding')
 "
 
 # Cleanup
-kubectl delete --context local-alpha pod flask-backend-smoke-test
+kubectl delete --context dal2alpha pod flask-backend-smoke-test
 
 echo "✓ Flask Backend Smoke Test PASSED"
 ```
@@ -286,7 +286,7 @@ docker build -t webui:test ./services/webui
 
 # 2. Deploy to Kubernetes
 echo "Deploying to Kubernetes..."
-kubectl apply --context local-alpha -f - <<EOF
+kubectl apply --context dal2alpha -f - <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
@@ -306,7 +306,7 @@ sleep 10
 
 # 3. Health check (port-forward and check)
 echo "Checking health endpoint..."
-kubectl port-forward --context local-alpha pod/webui-smoke-test 3000:3000 &
+kubectl port-forward --context dal2alpha pod/webui-smoke-test 3000:3000 &
 PORT_FWD_PID=$!
 sleep 2
 curl -f http://localhost:3000/healthz || exit 1
@@ -314,11 +314,11 @@ kill $PORT_FWD_PID 2>/dev/null || true
 
 # 4. Run unit tests
 echo "Running unit tests..."
-kubectl exec --context local-alpha pod/webui-smoke-test -- npm run test:unit
+kubectl exec --context dal2alpha pod/webui-smoke-test -- npm run test:unit
 
 # 5. Page load tests
 echo "Testing page loads..."
-kubectl exec --context local-alpha pod/webui-smoke-test -- node -e "
+kubectl exec --context dal2alpha pod/webui-smoke-test -- node -e "
 const http = require('http');
 
 function testPage(path) {
@@ -344,10 +344,10 @@ function testPage(path) {
 
 # 6. Build production bundle
 echo "Testing production build..."
-kubectl exec --context local-alpha pod/webui-smoke-test -- npm run build
+kubectl exec --context dal2alpha pod/webui-smoke-test -- npm run build
 
 # Cleanup
-kubectl delete --context local-alpha pod webui-smoke-test
+kubectl delete --context dal2alpha pod webui-smoke-test
 
 echo "✓ WebUI Smoke Test PASSED"
 ```
@@ -365,7 +365,7 @@ docker build -t go-backend:test ./services/go-backend
 
 # 2. Deploy to Kubernetes
 echo "Deploying to Kubernetes..."
-kubectl apply --context local-alpha -f - <<EOF
+kubectl apply --context dal2alpha -f - <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
@@ -385,22 +385,22 @@ sleep 5
 
 # 3. Health check
 echo "Checking health endpoint..."
-kubectl exec --context local-alpha pod/go-backend-smoke-test -- /usr/local/bin/healthcheck || exit 1
+kubectl exec --context dal2alpha pod/go-backend-smoke-test -- /usr/local/bin/healthcheck || exit 1
 
 # 4. Run unit tests
 echo "Running unit tests..."
-kubectl exec --context local-alpha pod/go-backend-smoke-test -- go test ./... -v
+kubectl exec --context dal2alpha pod/go-backend-smoke-test -- go test ./... -v
 
 # 5. Run integration tests
 echo "Running integration tests..."
-kubectl exec --context local-alpha pod/go-backend-smoke-test -- go test ./tests/integration/... -v
+kubectl exec --context dal2alpha pod/go-backend-smoke-test -- go test ./tests/integration/... -v
 
 # 6. Performance smoke test
 echo "Running performance smoke test..."
-kubectl exec --context local-alpha pod/go-backend-smoke-test -- go test -bench=. -benchtime=1s ./tests/benchmarks/smoke_test.go
+kubectl exec --context dal2alpha pod/go-backend-smoke-test -- go test -bench=. -benchtime=1s ./tests/benchmarks/smoke_test.go
 
 # Cleanup
-kubectl delete --context local-alpha pod go-backend-smoke-test
+kubectl delete --context dal2alpha pod go-backend-smoke-test
 
 echo "✓ Go Backend Smoke Test PASSED"
 ```
@@ -546,13 +546,13 @@ tests/integration/
 **Running Integration Tests**:
 ```bash
 # Deploy test environment to local K8s cluster
-kubectl apply --context local-alpha -k tests/integration/k8s
+kubectl apply --context dal2alpha -k tests/integration/k8s
 
 # Run tests
 pytest tests/integration/ -v
 
 # Clean up
-kubectl delete --context local-alpha -k tests/integration/k8s
+kubectl delete --context dal2alpha -k tests/integration/k8s
 ```
 
 **Real Example** - Testing user login:
@@ -614,10 +614,10 @@ E2E tests answer: "Can users actually do the thing they came to do?" This is the
 **Running E2E Tests**:
 ```bash
 # Deploy all services to local Kubernetes cluster
-kubectl apply --context local-alpha -k k8s/kustomize/overlays/alpha
+kubectl apply --context dal2alpha -k k8s/kustomize/overlays/alpha
 
 # Port-forward WebUI for testing
-kubectl port-forward --context local-alpha svc/webui 3000:80 &
+kubectl port-forward --context dal2alpha svc/webui 3000:80 &
 
 # Run tests (uses Playwright for browser automation)
 npm run test:e2e
@@ -626,7 +626,7 @@ npm run test:e2e
 npx playwright test tests/e2e/
 
 # Clean up
-kubectl delete --context local-alpha -k k8s/kustomize/overlays/alpha
+kubectl delete --context dal2alpha -k k8s/kustomize/overlays/alpha
 ```
 
 **Real Example** - User login and dashboard:
@@ -725,7 +725,7 @@ MOCK_USERS = [
 echo "Seeding test database..."
 
 # Execute seed script inside Flask pod
-kubectl exec --context local-alpha -n myapp deploy/flask-backend -- python3 -c "
+kubectl exec --context dal2alpha -n myapp deploy/flask-backend -- python3 -c "
 from app import create_app, db
 from app.models import User
 from tests.fixtures import users
@@ -800,7 +800,7 @@ make test-performance
 
 | Problem | Solution |
 |---------|----------|
-| "Connection refused" | Is the service running? `kubectl --context local-alpha get pods -n {product}` |
+| "Connection refused" | Is the service running? `kubectl --context dal2alpha get pods -n {product}` |
 | "Table doesn't exist" | Did you run migrations? `make migrate` |
 | "Timeout" | Is the test too slow? Increase timeout or optimize code |
 | "Random failures" | Test is flaky—make it more deterministic |

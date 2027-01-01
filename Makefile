@@ -128,7 +128,7 @@ install-hooks: ## Install git pre-commit hook
 	@./scripts/install-hooks.sh
 
 # === Kubernetes Deployment (microk8s + Helm v3) ===
-PROJECT_NAME := $(shell basename $(CURDIR))
+PROJECT_NAME := penguin-libs
 HELM_DIR := k8s/helm/$(PROJECT_NAME)
 
 .PHONY: k8s-alpha-deploy k8s-beta-deploy k8s-prod-deploy k8s-alpha-test k8s-beta-test k8s-cleanup helm-lint helm-template-alpha helm-template-beta
