@@ -495,17 +495,18 @@ async fn resolve_host(host: &str, port: u16) -> Result<(), String> {
 
 static CRYPTO_PROVIDER_INIT: std::sync::Once = std::sync::Once::new();
 
-/// Installs the process-level rustls `CryptoProvider` (the `ring` backend)
-/// exactly once. `redis`'s `tls-rustls` feature enables `dep:rustls` but
-/// requests no provider itself, so the first TLS handshake anywhere in the
-/// process panics without this -- see the `rustls` dependency comment in
-/// `Cargo.toml`. Safe to call from every TLS-capable entry point
-/// (`probe_valkey`, `SpineClient::connect`, `GroupReader::connect`):
-/// `Once` makes repeat calls a no-op, and a losing race against another
-/// caller installing the same provider is not an error either.
+/// Installs the process-level rustls `CryptoProvider` (the `aws-lc-rs` backend
+/// with `prefer-post-quantum`, prioritizing hybrid `X25519MLKEM768`) exactly
+/// once. `redis`'s `tls-rustls` feature enables `dep:rustls` but requests no
+/// provider itself, so the first TLS handshake anywhere in the process panics
+/// without this -- see the `rustls` dependency comment in `Cargo.toml`. Safe
+/// to call from every TLS-capable entry point (`probe_valkey`,
+/// `SpineClient::connect`, `GroupReader::connect`): `Once` makes repeat calls
+/// a no-op, and a losing race against another caller installing the same
+/// provider is not an error either.
 pub(crate) fn ensure_crypto_provider_installed() {
     CRYPTO_PROVIDER_INIT.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     });
 }
 
@@ -947,5 +948,21 @@ mod tests {
         assert!(load_root_cert_pem(&corrupt_pem).is_err());
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn ensure_crypto_provider_installs_aws_lc_rs_with_pqc_kx_group() {
+        ensure_crypto_provider_installed();
+        let Some(installed) = rustls::crypto::CryptoProvider::get_default() else {
+            panic!("ensure_crypto_provider_installed must install a default CryptoProvider");
+        };
+        assert_eq!(
+            installed.kx_groups[0].name(),
+            rustls::NamedGroup::X25519MLKEM768
+        );
+        assert_eq!(
+            rustls::crypto::aws_lc_rs::default_provider().kx_groups[0].name(),
+            rustls::NamedGroup::X25519MLKEM768
+        );
     }
 }
