@@ -1,10 +1,14 @@
 package authn
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"math/big"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,8 +16,124 @@ import (
 	"time"
 
 	gooidc "github.com/coreos/go-oidc/v3/oidc"
+	"github.com/penguintechinc/penguin-libs/packages/go-aaa/crypto"
 	"golang.org/x/oauth2"
 )
+
+const maxJWKSBodySize = 1 << 20
+
+// jwksValidatingRoundTripper wraps an http.RoundTripper to validate key strength
+// on JSON responses returned from the discovered jwks_uri.
+type jwksValidatingRoundTripper struct {
+	base    http.RoundTripper
+	mu      sync.RWMutex
+	jwksURL *url.URL
+}
+
+func (rt *jwksValidatingRoundTripper) setJWKSURI(raw string) error {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("oidc_rp: invalid jwks_uri %q: %w", raw, err)
+	}
+	rt.mu.Lock()
+	rt.jwksURL = parsed
+	rt.mu.Unlock()
+	return nil
+}
+
+func (rt *jwksValidatingRoundTripper) matchesJWKSURI(u *url.URL) bool {
+	rt.mu.RLock()
+	target := rt.jwksURL
+	rt.mu.RUnlock()
+	if target == nil || u == nil {
+		return false
+	}
+	return u.Scheme == target.Scheme &&
+		strings.EqualFold(u.Host, target.Host) &&
+		u.Path == target.Path &&
+		u.RawQuery == target.RawQuery
+}
+
+func (rt *jwksValidatingRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := rt.base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK || !rt.matchesJWKSURI(req.URL) {
+		return resp, nil
+	}
+
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxJWKSBodySize+1))
+	_ = resp.Body.Close()
+	if readErr != nil {
+		return nil, fmt.Errorf("oidc_rp: failed to read JWKS response: %w", readErr)
+	}
+	if len(body) > maxJWKSBodySize {
+		return nil, fmt.Errorf("oidc_rp: JWKS response exceeds maximum size of %d bytes", maxJWKSBodySize)
+	}
+	if err := validateJWKSKeyStrength(body); err != nil {
+		return nil, err
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	resp.ContentLength = int64(len(body))
+	return resp, nil
+}
+
+func validateJWKSKeyStrength(body []byte) error {
+	var doc struct {
+		Keys []struct {
+			Kty string `json:"kty"`
+			Crv string `json:"crv"`
+			N   string `json:"n"`
+		} `json:"keys"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return fmt.Errorf("oidc_rp: failed to parse JWKS JSON: %w", err)
+	}
+	if doc.Keys == nil {
+		return fmt.Errorf("oidc_rp: JWKS response missing keys array")
+	}
+
+	for i, k := range doc.Keys {
+		switch k.Kty {
+		case "EC":
+			if k.Crv != "P-384" && k.Crv != "P-521" {
+				return fmt.Errorf("oidc_rp: JWKS key[%d] uses prohibited EC curve %q; must be P-384 or P-521", i, k.Crv)
+			}
+		case "OKP":
+			return fmt.Errorf("oidc_rp: JWKS key[%d] uses prohibited OKP key type (Ed25519/X25519)", i)
+		case "RSA":
+			if k.N == "" {
+				return fmt.Errorf("oidc_rp: JWKS key[%d] RSA modulus n is missing", i)
+			}
+			nb, err := base64.RawURLEncoding.DecodeString(k.N)
+			if err != nil {
+				return fmt.Errorf("oidc_rp: JWKS key[%d] has invalid RSA modulus encoding: %w", i, err)
+			}
+			if bits := new(big.Int).SetBytes(nb).BitLen(); bits < crypto.MinRSAKeyBits {
+				return fmt.Errorf("oidc_rp: JWKS key[%d] RSA key size %d bits is below minimum %d bits", i, bits, crypto.MinRSAKeyBits)
+			}
+		default:
+			return fmt.Errorf("oidc_rp: JWKS key[%d] uses unsupported or prohibited key type %q", i, k.Kty)
+		}
+	}
+	return nil
+}
+
+func wrapHTTPClientForJWKS(ctx context.Context) (context.Context, *jwksValidatingRoundTripper) {
+	baseClient := http.DefaultClient
+	if c, ok := ctx.Value(oauth2.HTTPClient).(*http.Client); ok && c != nil {
+		baseClient = c
+	}
+	wrappedClient := *baseClient
+	baseTransport := wrappedClient.Transport
+	if baseTransport == nil {
+		baseTransport = http.DefaultTransport
+	}
+	rt := &jwksValidatingRoundTripper{base: baseTransport}
+	wrappedClient.Transport = rt
+	return context.WithValue(ctx, oauth2.HTTPClient, &wrappedClient), rt
+}
 
 // OIDCRelyingParty validates tokens issued by an external OIDC provider and
 // handles the Authorization Code flow on behalf of the application.
@@ -33,9 +153,22 @@ func NewOIDCRelyingParty(ctx context.Context, cfg OIDCRPConfig) (*OIDCRelyingPar
 		return nil, fmt.Errorf("oidc_rp: invalid config: %w", err)
 	}
 
-	provider, err := gooidc.NewProvider(ctx, cfg.IssuerURL)
+	providerCtx, jwksRT := wrapHTTPClientForJWKS(ctx)
+	provider, err := gooidc.NewProvider(providerCtx, cfg.IssuerURL)
 	if err != nil {
 		return nil, fmt.Errorf("oidc_rp: provider discovery failed for %q: %w", cfg.IssuerURL, err)
+	}
+	var discovery struct {
+		JWKSURI string `json:"jwks_uri"`
+	}
+	if err := provider.Claims(&discovery); err != nil {
+		return nil, fmt.Errorf("oidc_rp: failed to read discovery document for %q: %w", cfg.IssuerURL, err)
+	}
+	if discovery.JWKSURI == "" {
+		return nil, fmt.Errorf("oidc_rp: discovery document for %q missing jwks_uri", cfg.IssuerURL)
+	}
+	if err := jwksRT.setJWKSURI(discovery.JWKSURI); err != nil {
+		return nil, err
 	}
 
 	verifierCfg := &gooidc.Config{

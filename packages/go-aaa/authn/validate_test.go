@@ -62,6 +62,29 @@ func TestOIDCRPConfig_Validate_EmptyIssuerURL(t *testing.T) {
 	}
 }
 
+func TestOIDCRPConfig_Validate_Algorithms(t *testing.T) {
+	for _, alg := range authn.AllowedRPAlgorithms {
+		cfg := authn.OIDCRPConfig{
+			IssuerURL:  "https://accounts.example.com",
+			ClientID:   "my-client",
+			Algorithms: []string{alg},
+		}
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("expected algorithm %q to be allowed, got: %v", alg, err)
+		}
+	}
+	for _, bad := range []string{"ES256", "HS256", "none", "EdDSA"} {
+		cfg := authn.OIDCRPConfig{
+			IssuerURL:  "https://accounts.example.com",
+			ClientID:   "my-client",
+			Algorithms: []string{"ES384", bad},
+		}
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("expected error for disallowed RP algorithm %q", bad)
+		}
+	}
+}
+
 func TestOIDCProviderConfig_Validate_Valid(t *testing.T) {
 	cfg := authn.OIDCProviderConfig{
 		Issuer:    "https://issuer.example.com",
@@ -70,8 +93,8 @@ func TestOIDCProviderConfig_Validate_Valid(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("expected valid config, got: %v", err)
 	}
-	if cfg.Algorithm != "RS256" {
-		t.Errorf("expected default algorithm RS256, got %q", cfg.Algorithm)
+	if cfg.Algorithm != authn.DefaultProviderAlgorithm {
+		t.Errorf("expected default algorithm %q, got %q", authn.DefaultProviderAlgorithm, cfg.Algorithm)
 	}
 	if cfg.TokenTTL != time.Hour {
 		t.Errorf("expected default token TTL 1h, got %v", cfg.TokenTTL)
@@ -101,13 +124,25 @@ func TestOIDCProviderConfig_Validate_EmptyAudiences(t *testing.T) {
 }
 
 func TestOIDCProviderConfig_Validate_InvalidAlgorithm(t *testing.T) {
-	cfg := authn.OIDCProviderConfig{
-		Issuer:    "https://issuer.example.com",
-		Audiences: []string{"my-app"},
-		Algorithm: "PS256",
+	for _, alg := range []string{"ES256", "PS256", "HS256", "none", "EdDSA"} {
+		cfg := authn.OIDCProviderConfig{
+			Issuer:    "https://issuer.example.com",
+			Audiences: []string{"my-app"},
+			Algorithm: alg,
+		}
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("expected error for disallowed provider algorithm %q", alg)
+		}
 	}
-	if err := cfg.Validate(); err == nil {
-		t.Fatal("expected error for PS256 which is not an allowed provider algorithm")
+	for _, alg := range authn.AllowedProviderAlgorithms {
+		cfg := authn.OIDCProviderConfig{
+			Issuer:    "https://issuer.example.com",
+			Audiences: []string{"my-app"},
+			Algorithm: alg,
+		}
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("expected provider algorithm %q to be allowed, got: %v", alg, err)
+		}
 	}
 }
 

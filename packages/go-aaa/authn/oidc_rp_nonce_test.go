@@ -13,7 +13,7 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// signIDTokenWithNonce signs an RS256 token with the given nonce claim.
+// signIDTokenWithNonce signs an RS256 (RSA-4096) token with the given nonce claim.
 // A nil nonce omits the claim entirely.
 func signIDTokenWithNonce(t *testing.T, privKey *rsa.PrivateKey, issuer string, nonce *string) string {
 	t.Helper()

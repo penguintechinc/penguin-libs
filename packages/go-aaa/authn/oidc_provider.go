@@ -111,9 +111,20 @@ func (p *OIDCProvider) buildToken(signingKey jwk.Key, claims *Claims, now, expir
 		return "", fmt.Errorf("failed to build jwt: %w", err)
 	}
 
-	alg := jwa.RS256
-	if p.cfg.Algorithm == "ES256" {
-		alg = jwa.ES256
+	var alg jwa.SignatureAlgorithm
+	switch p.cfg.Algorithm {
+	case "ES384":
+		alg = jwa.ES384
+	case "ES512":
+		alg = jwa.ES512
+	case "RS256":
+		alg = jwa.RS256
+	case "RS384":
+		alg = jwa.RS384
+	case "RS512":
+		alg = jwa.RS512
+	default:
+		return "", fmt.Errorf("unsupported or prohibited signing algorithm %q", p.cfg.Algorithm)
 	}
 
 	signed, err := jwt.Sign(token, jwt.WithKey(alg, signingKey))

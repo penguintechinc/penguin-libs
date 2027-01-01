@@ -128,15 +128,38 @@ func TestMaxConstants(t *testing.T) {
 }
 
 func TestAllowedAlgorithms(t *testing.T) {
-	rpAlgs := map[string]bool{"RS256": true, "ES256": true, "PS256": true}
+	if authn.DefaultProviderAlgorithm != "ES384" {
+		t.Errorf("expected DefaultProviderAlgorithm=ES384, got %q", authn.DefaultProviderAlgorithm)
+	}
+
+	rpAlgs := map[string]bool{
+		"ES384": true, "ES512": true,
+		"RS256": true, "RS384": true, "RS512": true,
+		"PS256": true, "PS384": true, "PS512": true,
+	}
+	if len(authn.AllowedRPAlgorithms) != len(rpAlgs) {
+		t.Errorf("expected %d RP algorithms, got %d (%v)", len(rpAlgs), len(authn.AllowedRPAlgorithms), authn.AllowedRPAlgorithms)
+	}
 	for _, alg := range authn.AllowedRPAlgorithms {
+		if alg == "ES256" {
+			t.Errorf("prohibited algorithm ES256 must not be in AllowedRPAlgorithms")
+		}
 		if !rpAlgs[alg] {
 			t.Errorf("unexpected RP algorithm: %q", alg)
 		}
 	}
 
-	provAlgs := map[string]bool{"RS256": true, "ES256": true}
+	provAlgs := map[string]bool{
+		"ES384": true, "ES512": true,
+		"RS256": true, "RS384": true, "RS512": true,
+	}
+	if len(authn.AllowedProviderAlgorithms) != len(provAlgs) {
+		t.Errorf("expected %d provider algorithms, got %d (%v)", len(provAlgs), len(authn.AllowedProviderAlgorithms), authn.AllowedProviderAlgorithms)
+	}
 	for _, alg := range authn.AllowedProviderAlgorithms {
+		if alg == "ES256" {
+			t.Errorf("prohibited algorithm ES256 must not be in AllowedProviderAlgorithms")
+		}
 		if !provAlgs[alg] {
 			t.Errorf("unexpected provider algorithm: %q", alg)
 		}

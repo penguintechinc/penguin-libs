@@ -16,11 +16,14 @@ const MaxSubjectLength = 256
 // MaxTokenSize is the maximum allowed size in bytes for a raw token string.
 const MaxTokenSize = 8192
 
+// DefaultProviderAlgorithm is the preferred default JWT signing algorithm for token issuance.
+const DefaultProviderAlgorithm = "ES384"
+
 // AllowedRPAlgorithms lists the JWT signing algorithms accepted by the relying party.
-var AllowedRPAlgorithms = []string{"RS256", "ES256", "PS256"}
+var AllowedRPAlgorithms = []string{"ES384", "ES512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512"}
 
 // AllowedProviderAlgorithms lists the JWT signing algorithms that can be used when issuing tokens.
-var AllowedProviderAlgorithms = []string{"RS256", "ES256"}
+var AllowedProviderAlgorithms = []string{"ES384", "ES512", "RS256", "RS384", "RS512"}
 
 // Claims represents the standard and extended claims extracted from a validated JWT.
 type Claims struct {
