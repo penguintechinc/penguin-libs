@@ -30,6 +30,13 @@ fn offline_config() -> LicenseConfig {
     cfg
 }
 
+/// RFC 3339 timestamp `hours` in the past.
+fn rfc3339_ago(hours: i64) -> String {
+    (time::OffsetDateTime::now_utc() - time::Duration::hours(hours))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap()
+}
+
 fn validate_body() -> serde_json::Value {
     body_expiring("2027-01-01T00:00:00Z")
 }
@@ -155,14 +162,79 @@ async fn no_license_key_is_valid_community() {
 // --- Finding 1: no env-var bypass -----------------------------------------
 
 #[tokio::test]
-async fn domain_bypass_grants_everything_without_network() {
+async fn domain_bypass_grants_entitlement_without_network() {
     let cfg = offline_config().with_deployment_domain("skauswatch.penguintech.cloud");
 
     let client = LicenseClient::new(cfg).unwrap();
     assert!(client.bypass_active());
     assert!(client.check_feature("sso").await);
-    assert!(client.flag_enabled("skauswatch.icebox").await);
     assert_eq!(client.tier().await, Tier::Enterprise);
+    // regression: bypass is license-only (2026-11-12) -- never forces flags on.
+    assert!(!client.flag_enabled("skauswatch.icebox").await);
+}
+
+/// regression: bypass is license-only (2026-11-12). On a bypass domain an
+/// unset flag is OFF, an explicitly-off flag is OFF, an explicitly-on flag
+/// (or variant) is ON, and entitlement/tier still pass.
+#[tokio::test]
+async fn bypass_flags_follow_posthog_snapshot() {
+    let server = MockServer::start().await;
+    mock_validate(&server, validate_body()).await;
+    mock_decide(
+        &server,
+        serde_json::json!({
+            "skauswatch.on": true,
+            "skauswatch.off": false,
+            "skauswatch.variant": "variant-b"
+        }),
+    )
+    .await;
+
+    let cfg = test_config(&server).with_deployment_domain("skauswatch.penguintech.cloud");
+    let client = LicenseClient::new(cfg).unwrap();
+    assert!(client.bypass_active());
+    client.refresh().await.unwrap();
+
+    assert!(client.flag_enabled("skauswatch.on").await);
+    assert!(client.flag_enabled("skauswatch.variant").await);
+    assert!(!client.flag_enabled("skauswatch.off").await);
+    assert!(!client.flag_enabled("skauswatch.unset").await);
+    assert!(client.check_feature("anything").await);
+    assert_eq!(client.tier().await, Tier::Enterprise);
+}
+
+/// regression: bypass is license-only (2026-11-12). The snapshot refresh
+/// scheduled by `flag_enabled` still happens on a bypass domain, so PostHog
+/// values arrive and flip the flag ON without an explicit `refresh()`.
+#[tokio::test]
+async fn bypass_flag_read_still_schedules_snapshot_refresh() {
+    let server = MockServer::start().await;
+    mock_validate(&server, validate_body()).await;
+    mock_decide(&server, serde_json::json!({ "skauswatch.on": true })).await;
+
+    let cfg = test_config(&server).with_deployment_domain("skauswatch.penguintech.cloud");
+    let client = LicenseClient::new(cfg).unwrap();
+    assert!(client.bypass_active());
+
+    // Empty cache: first read is OFF but must kick off a background refresh.
+    assert!(!client.flag_enabled("skauswatch.on").await);
+    let mut seen = false;
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if client.flag_enabled("skauswatch.on").await {
+            seen = true;
+            break;
+        }
+    }
+    assert!(seen, "bypass client never refreshed the PostHog snapshot");
+    let decides = server
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.url.path() == "/decide/")
+        .count();
+    assert!(decides >= 1, "no /decide/ request received ({decides})");
 }
 
 #[tokio::test]
@@ -406,7 +478,7 @@ async fn transport_error_retains_cached_snapshot() {
 #[tokio::test]
 async fn expired_license_within_grace_is_still_entitled() {
     let server = MockServer::start().await;
-    let expired_1h_ago = (chrono::Utc::now() - chrono::Duration::hours(1)).to_rfc3339();
+    let expired_1h_ago = rfc3339_ago(1);
     mock_validate(&server, body_expiring(&expired_1h_ago)).await;
     mock_decide(&server, serde_json::json!({})).await;
 
@@ -423,7 +495,7 @@ async fn expired_license_within_grace_is_still_entitled() {
 #[tokio::test]
 async fn expired_license_past_grace_falls_back_to_community() {
     let server = MockServer::start().await;
-    let expired_100h_ago = (chrono::Utc::now() - chrono::Duration::hours(100)).to_rfc3339();
+    let expired_100h_ago = rfc3339_ago(100);
     mock_validate(&server, body_expiring(&expired_100h_ago)).await;
     mock_decide(&server, serde_json::json!({})).await;
 
@@ -665,4 +737,51 @@ async fn configured_base_query_is_preserved() {
         .find(|r| r.url.path() == "/decide/")
         .expect("no decide request");
     assert_eq!(decide.url.query(), Some("tenant=acme&v=3"));
+}
+
+#[tokio::test]
+async fn explicit_valid_false_is_not_overwritten() {
+    let server = MockServer::start().await;
+    let mut body = validate_body();
+    body["valid"] = serde_json::json!(false);
+    mock_validate(&server, body).await;
+
+    let client = LicenseClient::new(test_config(&server)).unwrap();
+    client.refresh().await.unwrap();
+    assert!(!client.check_feature("sso").await);
+}
+
+#[tokio::test]
+async fn redirects_are_not_followed() {
+    let server = MockServer::start().await;
+    let target = MockServer::start().await;
+    mock_validate(&target, validate_body()).await;
+    let location = format!("{}/api/v2/validate", target.uri());
+    Mock::given(method("POST"))
+        .and(path("/api/v2/validate"))
+        .respond_with(ResponseTemplate::new(302).insert_header("location", location))
+        .mount(&server)
+        .await;
+
+    let client = LicenseClient::new(test_config(&server)).unwrap();
+    assert!(client.refresh().await.is_err());
+    assert!(target.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn oversized_response_body_is_rejected() {
+    let server = MockServer::start().await;
+    let big = "x".repeat(300 * 1024);
+    let body = format!("{{\"customer\":\"{big}\"}}");
+    Mock::given(method("POST"))
+        .and(path("/api/v2/validate"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(body))
+        .mount(&server)
+        .await;
+
+    let client = LicenseClient::new(test_config(&server)).unwrap();
+    assert!(matches!(
+        client.refresh().await,
+        Err(LicenseError::Decode(_))
+    ));
 }
