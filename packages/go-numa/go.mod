@@ -1,11 +1,11 @@
 module github.com/penguintechinc/penguin-libs/packages/go-numa
 
-go 1.25
+go 1.26.0
 
 require (
 	github.com/penguintechinc/penguin-libs/packages/go-logging v0.0.0
-	go.uber.org/zap v1.27.0
-	golang.org/x/sys v0.28.0
+	go.uber.org/zap v1.28.0
+	golang.org/x/sys v0.51.0
 )
 
 require go.uber.org/multierr v1.11.0 // indirect
