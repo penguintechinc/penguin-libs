@@ -67,9 +67,13 @@ func run() error {
 
 	baseURL := "https://" + *addr
 	cl, err := client.New(client.Config{
-		BaseURL:   baseURL,
-		TLSConfig: &tls.Config{RootCAs: pool},
-		Lanes:     []client.Lane{client.LaneH3, client.LaneH2},
+		BaseURL: baseURL,
+		TLSConfig: &tls.Config{
+			RootCAs:          pool,
+			MinVersion:       tls.VersionTLS13,
+			CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.CurveP384, tls.CurveP521},
+		},
+		Lanes: []client.Lane{client.LaneH3, client.LaneH2},
 	}, logger)
 	if err != nil {
 		return fmt.Errorf("client.New: %w", err)

@@ -135,6 +135,8 @@ jobs:
       matrix:
         language: ${{ fromJSON(needs.changes.outputs.langs) }}
     container: ${{ matrix.language == 'go' && 'golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff' || '' }}
+    env:
+      GOFLAGS: -buildvcs=false
     defaults:
       run:
         working-directory: packages/${{ matrix.language }}-rpc
