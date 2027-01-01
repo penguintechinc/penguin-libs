@@ -34,7 +34,7 @@ mcp = []
 a2a = []
 ziti = []
 all = ["penguin-prpc[h3,mcp,a2a,ziti]"]
-dev = ["pytest==9.0.3", "pytest-cov==6.2.1", "mypy==1.16.1", "ruff==0.12.3", "bandit==1.8.5"]
+dev = ["pytest==9.2.0", "pytest-cov==7.1.0", "mypy==2.5.0", "ruff==0.17.8", "bandit==1.9.4"]
 
 [project.urls]
 Homepage = "https://www.penguintech.io"

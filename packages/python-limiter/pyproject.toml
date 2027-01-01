@@ -38,7 +38,7 @@ dev = [
     # (lupa>=2.1). Without it, fakeredis raises
     # "unknown command 'evalsha'" for every scripted call. Pinned exactly
     # per dependency-pinning policy for a newly-added dependency.
-    "lupa==2.8",
+    "lupa==2.9",
     "ruff>=0.4",
     "mypy>=1.9",
     "bandit>=1.7",
