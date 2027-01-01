@@ -28,7 +28,7 @@ func TestJWKSBytes_ValidJSON(t *testing.T) {
 }
 
 func TestJWKSBytes_ContainsKeys(t *testing.T) {
-	ks, err := crypto.NewMemoryKeyStore(crypto.AlgorithmES256)
+	ks, err := crypto.NewMemoryKeyStore(crypto.AlgorithmES384)
 	if err != nil {
 		t.Fatalf("NewMemoryKeyStore: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestJWKSHandler_ContentTypeJSON(t *testing.T) {
 }
 
 func TestJWKSHandler_BodyIsValidJWKS(t *testing.T) {
-	ks, err := crypto.NewMemoryKeyStore(crypto.AlgorithmES256)
+	ks, err := crypto.NewMemoryKeyStore(crypto.AlgorithmES384)
 	if err != nil {
 		t.Fatalf("NewMemoryKeyStore: %v", err)
 	}
