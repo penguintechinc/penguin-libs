@@ -10,7 +10,9 @@ all-features = true
 # Fail on any known vulnerability or unmaintained dependency.
 db-urls = ["https://github.com/rustsec/advisory-db"]
 yanked = "deny"
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; TRANSITIVE dev-only via axum-test -> expect-json, cannot be removed until upstream drops chrono - expires 2027-01-31" },
+]
 
 [licenses]
 # The crate itself is MIT-licensed. Dependencies must be permissive
@@ -27,6 +29,10 @@ allow = [
     "BSD-3-Clause",
     "BSL-1.0",
     "CC0-1.0",
+    # `webpki-root-certs` (rustls-platform-verifier -> reqwest) ships
+    # Mozilla's CA root bundle as data under this permissive data license --
+    # same rationale as CC0-1.0/Unicode-3.0 below, not a code license.
+    "CDLA-Permissive-2.0",
     "ISC",
     "MIT",
     "MIT-0",

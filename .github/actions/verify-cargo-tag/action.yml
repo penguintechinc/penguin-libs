@@ -1,0 +1,48 @@
+name: Verify Cargo Tag Version
+description: Verify that the git tag ref matches the Cargo.toml version(s) for the target crate(s)
+inputs:
+  tag-prefix:
+    description: Expected tag prefix before the semver version (e.g. rust-aaa-v)
+    required: true
+  packages:
+    description: Space-separated list of Cargo package names to verify
+    required: true
+  working-directory:
+    description: Working directory containing Cargo.toml
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Verify tag version matches Cargo.toml
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        REF_TYPE: ${{ github.ref_type }}
+        REF_NAME: ${{ github.ref_name }}
+        TAG_PREFIX: ${{ inputs.tag-prefix }}
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        set -euo pipefail
+        if [ "$REF_TYPE" != "tag" ]; then
+          echo "::error::$PACKAGES must be published from a tag ref (got $REF_TYPE '$REF_NAME')"
+          exit 1
+        fi
+        tag_version="${REF_NAME#"$TAG_PREFIX"}"
+        if [ "$tag_version" = "$REF_NAME" ] || [ -z "$tag_version" ]; then
+          echo "::error::tag '$REF_NAME' does not start with '$TAG_PREFIX'"
+          exit 1
+        fi
+        metadata="$(cargo metadata --no-deps --format-version 1)"
+        matched_count="$(jq -er --arg pkgs "$PACKAGES" '($pkgs | split(" ")) as $want | [.packages[] | select(.name as $n | $want | index($n))] | length' <<<"$metadata")"
+        expected_count="$(wc -w <<<"$PACKAGES" | tr -d ' ')"
+        if [ "$matched_count" != "$expected_count" ]; then
+          echo "::error::expected $expected_count package(s) ($PACKAGES), found $matched_count in Cargo metadata"
+          exit 1
+        fi
+        versions="$(jq -er --arg pkgs "$PACKAGES" '($pkgs | split(" ")) as $want | [.packages[] | select(.name as $n | $want | index($n)) | .version] | unique | .[]' <<<"$metadata")"
+        count="$(printf '%s\n' "$versions" | grep -c . || true)"
+        if [ "$count" != "1" ] || [ "$versions" != "$tag_version" ]; then
+          echo "::error::tag version '$tag_version' != Cargo.toml version(s) '$versions' (examined $count distinct version(s))"
+          exit 1
+        fi
+        echo "Verified $PACKAGES $versions matches tag $REF_NAME"

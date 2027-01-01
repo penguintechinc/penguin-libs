@@ -1,0 +1,42 @@
+name: Verify AGPL-3.0 Custom-Preamble License
+description: Fail-closed gate verifying Cargo.toml uses license-file = "LICENSE" (not MIT) and LICENSE has the AGPL-3.0 custom preamble
+inputs:
+  package-dir:
+    description: Path to the Rust package directory (e.g. packages/rust-dataplane-bundle-host)
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Verify AGPL-3.0 custom-preamble license
+      shell: bash
+      env:
+        PACKAGE_DIR: ${{ inputs.package-dir }}
+      run: |
+        set -euo pipefail
+        cargo_toml="$PACKAGE_DIR/Cargo.toml"
+        license_file="$PACKAGE_DIR/LICENSE"
+        if [ ! -f "$cargo_toml" ]; then
+          echo "::error::missing $cargo_toml"
+          exit 1
+        fi
+        if grep -Eq '^\s*license\s*=\s*"MIT"' "$cargo_toml"; then
+          echo "::error::$cargo_toml must NOT declare license = \"MIT\""
+          exit 1
+        fi
+        if ! grep -Eq '^\s*license-file\s*=\s*"LICENSE"' "$cargo_toml"; then
+          echo "::error::$cargo_toml MUST declare license-file = \"LICENSE\""
+          exit 1
+        fi
+        if [ ! -f "$license_file" ]; then
+          echo "::error::missing $license_file"
+          exit 1
+        fi
+        if ! grep -Fq "Additional Exception/Condition" "$license_file"; then
+          echo "::error::$license_file is missing required \"Additional Exception/Condition\" preamble"
+          exit 1
+        fi
+        if ! grep -Fq "GNU AFFERO GENERAL PUBLIC LICENSE" "$license_file"; then
+          echo "::error::$license_file is missing \"GNU AFFERO GENERAL PUBLIC LICENSE\""
+          exit 1
+        fi
+        echo "Verified AGPL-3.0 custom-preamble license in $PACKAGE_DIR"
