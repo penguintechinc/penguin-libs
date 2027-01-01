@@ -12,10 +12,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwapOption;
-use chrono::Utc;
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use time::OffsetDateTime;
 use tokio::sync::Mutex;
 
 use crate::config::LicenseConfig;
@@ -43,6 +43,33 @@ fn classify(status: u16) -> LicenseError {
     } else {
         LicenseError::Rejected(status)
     }
+}
+
+/// Upper bound on any response body read from the license/PostHog servers.
+const MAX_BODY_BYTES: usize = 256 * 1024;
+
+fn transport_err(e: reqwest::Error) -> LicenseError {
+    LicenseError::Transport(e.to_string())
+}
+
+fn decode_err(e: serde_json::Error) -> LicenseError {
+    LicenseError::Decode(e.to_string())
+}
+
+/// Reads a response body, failing with a decode error once it exceeds
+/// [`MAX_BODY_BYTES`] instead of buffering an unbounded payload.
+async fn read_capped(mut resp: reqwest::Response) -> Result<Vec<u8>, LicenseError> {
+    if resp.content_length().unwrap_or(0) > MAX_BODY_BYTES as u64 {
+        return Err(LicenseError::Decode("response body too large".to_owned()));
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(transport_err)? {
+        if buf.len() + chunk.len() > MAX_BODY_BYTES {
+            return Err(LicenseError::Decode("response body too large".to_owned()));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
 }
 
 /// Bookkeeping for refresh scheduling, guarded by a mutex so that
@@ -89,6 +116,9 @@ impl LicenseClient {
         };
         let http = reqwest::Client::builder()
             .timeout(cfg.timeout)
+            // Never follow redirects: the bearer credential must not be
+            // replayed to a host the operator did not configure.
+            .redirect(reqwest::redirect::Policy::none())
             .user_agent(format!(
                 "penguin-licensing-rs/{}",
                 env!("CARGO_PKG_VERSION")
@@ -110,8 +140,10 @@ impl LicenseClient {
     }
 
     /// Whether gating is bypassed: the deployment domain is on the bypass
-    /// list. Bypass means every feature, flag, and tier check evaluates as
-    /// enabled/Enterprise.
+    /// list. Bypass satisfies LICENSE/entitlement checks only:
+    /// [`LicenseClient::check_feature`] passes and [`LicenseClient::tier`] is
+    /// Enterprise. It never forces PostHog flags or kill switches on; see
+    /// [`LicenseClient::flag_enabled`].
     ///
     /// Bypass is domain-based ONLY — there is no environment variable,
     /// CLI flag, or build profile that disables enforcement.
@@ -174,14 +206,10 @@ impl LicenseClient {
         if !resp.status().is_success() {
             return Err(classify(resp.status().as_u16()));
         }
-        let mut info: LicenseInfo = resp
-            .json()
-            .await
-            .map_err(|e| LicenseError::Decode(e.to_string()))?;
-        // A 200 from the server means the license validated; the wire body
-        // has no `valid` field (mirrors the Python client's behavior).
-        info.valid = true;
-        Ok(info)
+        // A missing `valid` field defaults to true (a 200 validated the
+        // license); an explicit `"valid": false` is honored.
+        let bytes = read_capped(resp).await?;
+        serde_json::from_slice(&bytes).map_err(decode_err)
     }
 
     fn distinct_id(&self) -> String {
@@ -217,10 +245,8 @@ impl LicenseClient {
         if !status.is_success() {
             return Err(LicenseError::Status(status.as_u16()));
         }
-        let body: serde_json::Value = resp
-            .json()
-            .await
-            .map_err(|e| LicenseError::Decode(e.to_string()))?;
+        let bytes = read_capped(resp).await?;
+        let body: serde_json::Value = serde_json::from_slice(&bytes).map_err(decode_err)?;
         let mut flags = HashMap::new();
         if let Some(map) = body.get("featureFlags").and_then(|v| v.as_object()) {
             for (key, value) in map {
@@ -248,7 +274,7 @@ impl LicenseClient {
         self.snapshot.store(Some(Arc::new(Snapshot {
             info,
             flags,
-            fetched_at: Utc::now(),
+            fetched_at: OffsetDateTime::now_utc(),
         })));
     }
 
@@ -313,8 +339,8 @@ impl LicenseClient {
     fn is_stale(&self) -> bool {
         match self.snapshot.load_full() {
             Some(snap) => {
-                let age = Utc::now().signed_duration_since(snap.fetched_at);
-                age.to_std()
+                let age = OffsetDateTime::now_utc() - snap.fetched_at;
+                Duration::try_from(age)
                     .map(|a| a >= self.cfg.cache_ttl)
                     .unwrap_or(true)
             }
@@ -398,11 +424,10 @@ impl LicenseClient {
     }
 
     /// Whether a PostHog flag (`{product}.{feature}`) is enabled.
-    /// Fail-closed: never-seen flags are OFF; `true` under domain bypass.
+    /// Fail-closed: never-seen flags are OFF. Domain bypass is license-only
+    /// and does NOT affect flag resolution; the PostHog snapshot is evaluated
+    /// normally (and refreshed) on bypass domains.
     pub async fn flag_enabled(self: &Arc<Self>, key: &str) -> bool {
-        if self.bypass_active() {
-            return true;
-        }
         self.schedule_refresh();
         match self.snapshot.load_full() {
             Some(snap) => snap.flags.get(key).copied().unwrap_or(false),
