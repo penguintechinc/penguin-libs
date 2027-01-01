@@ -8,11 +8,20 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 
 	quic "github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
 	"go.uber.org/zap"
 )
+
+// preferredCurves prioritizes hybrid post-quantum key exchange followed by
+// classical curves with at least 384-bit strength.
+var preferredCurves = []tls.CurveID{
+	tls.X25519MLKEM768,
+	tls.CurveP384,
+	tls.CurveP521,
+}
 
 // Client is a multi-lane pRPC HTTP client: a single *http.Client (see
 // HTTPClient) backed by an ordered-lane RoundTripper that prefers HTTP/3,
@@ -67,8 +76,14 @@ func New(cfg Config, logger *zap.Logger) (*Client, error) {
 	tlsCfg := cfg.TLSConfig
 	if tlsCfg != nil {
 		tlsCfg.MinVersion = tls.VersionTLS13
+		if len(tlsCfg.CurvePreferences) == 0 {
+			tlsCfg.CurvePreferences = slices.Clone(preferredCurves)
+		}
 	} else {
-		tlsCfg = &tls.Config{MinVersion: tls.VersionTLS13}
+		tlsCfg = &tls.Config{
+			MinVersion:       tls.VersionTLS13,
+			CurvePreferences: slices.Clone(preferredCurves),
+		}
 	}
 	cfg.TLSConfig = tlsCfg
 

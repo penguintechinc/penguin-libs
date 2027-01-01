@@ -6,11 +6,20 @@ package client
 import (
 	"crypto/tls"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"go.uber.org/zap"
 )
+
+func assertClientPreferredCurves(t *testing.T, cfg *tls.Config) {
+	t.Helper()
+	want := []tls.CurveID{tls.X25519MLKEM768, tls.CurveP384, tls.CurveP521}
+	if !slices.Equal(cfg.CurvePreferences, want) {
+		t.Fatalf("CurvePreferences = %v, want %v", cfg.CurvePreferences, want)
+	}
+}
 
 func TestNew_NilLogger(t *testing.T) {
 	c, err := New(Config{}, nil)
@@ -90,6 +99,7 @@ func TestNew_ForcesTLS13MinVersion(t *testing.T) {
 	if tlsCfg.MinVersion != tls.VersionTLS13 {
 		t.Fatalf("MinVersion = %d, want tls.VersionTLS13 (New must force it)", tlsCfg.MinVersion)
 	}
+	assertClientPreferredCurves(t, tlsCfg)
 }
 
 func TestNew_NilTLSConfig_DefaultsToTLS13(t *testing.T) {
@@ -103,6 +113,7 @@ func TestNew_NilTLSConfig_DefaultsToTLS13(t *testing.T) {
 	if c.cfg.TLSConfig.MinVersion != tls.VersionTLS13 {
 		t.Errorf("MinVersion = %d, want tls.VersionTLS13", c.cfg.TLSConfig.MinVersion)
 	}
+	assertClientPreferredCurves(t, c.cfg.TLSConfig)
 }
 
 // TestNew_AltSvcUpgrade_EnabledByDefault covers Fix 4: Config{}'s zero
