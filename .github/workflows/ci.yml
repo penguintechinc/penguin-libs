@@ -21,6 +21,7 @@ jobs:
       build_go: ${{ steps.scope.outputs.build_go }}
       build_go_aaa: ${{ steps.scope.outputs.build_go_aaa }}
       build_react_testutils: ${{ steps.scope.outputs.build_react_testutils }}
+      verify_flutter_retired: ${{ steps.scope.outputs.verify_flutter_retired }}
       build_penguin_pytest: ${{ steps.scope.outputs.build_penguin_pytest }}
       build_go_rpc: ${{ steps.scope.outputs.build_go_rpc }}
       build_go_dal: ${{ steps.scope.outputs.build_go_dal }}
@@ -87,7 +88,7 @@ jobs:
             esac
           fi
           expected=0
-          for job in build-react build-react-aaa build-python build-python-aaa build-go build-go-aaa build-react-testutils build-penguin-pytest build-go-rpc build-go-dal build-go-logging build-go-numa build-go-xdp build-python-rpc build-rust-rpc build-react-form-builder build-react-login build-react-sidebar build-react-console-version build-react-hooks build-python-split build-go-split; do
+          for job in build-react build-react-aaa build-python build-python-aaa build-go build-go-aaa build-react-testutils verify-flutter-retired build-penguin-pytest build-go-rpc build-go-dal build-go-logging build-go-numa build-go-xdp build-python-rpc build-rust-rpc build-react-form-builder build-react-login build-react-sidebar build-react-console-version build-react-hooks build-python-split build-go-split; do
             case "$job" in
               build-react) pkgs="react-libs react-console-version react-form-builder react-login react-sidebar react-hooks" ;;
               build-react-aaa) pkgs="react-aaa" ;;
@@ -96,6 +97,7 @@ jobs:
               build-go) pkgs="go-common go-h3" ;;
               build-go-aaa) pkgs="go-aaa" ;;
               build-react-testutils) pkgs="react-testutils" ;;
+              verify-flutter-retired) pkgs="flutter_libs" ;;
               build-penguin-pytest) pkgs="python-pytest" ;;
               build-go-rpc) pkgs="go-rpc" ;;
               build-go-dal) pkgs="go-dal" ;;
@@ -115,7 +117,7 @@ jobs:
             esac
             hit=false
             if [ "$run_all" = true ]; then
-              if [ -n "$rel_pkg" ] && [ -d "packages/$rel_pkg" ]; then
+              if [ -n "$rel_pkg" ]; then
                 for p in $pkgs; do
                   if [ "$p" = "$rel_pkg" ]; then hit=true; fi
                 done
@@ -808,6 +810,30 @@ jobs:
       - name: Test go-numa
         run: cd packages/go-numa && go test -race ./...
 
+  verify-flutter-retired:
+    name: Verify Flutter Libs Retired
+    needs: changes
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}  # Runner Routing
+    if: ${{ needs.changes.outputs.verify_flutter_retired == 'true' }}
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        with:
+          persist-credentials: false
+      - name: Verify flutter_libs removal and touched scripts
+        run: |
+          set -euo pipefail
+          for p in packages/flutter_libs docs/flutter-libs .fvmrc; do
+            [ ! -e "$p" ] || { echo "::error::$p still exists"; exit 1; }
+          done
+          if grep -qE '^\s*(build-flutter|publish-flutter-libs):' .github/workflows/ci.yml .github/workflows/publish.yml; then
+            echo "::error::flutter_libs workflow job still present"
+            exit 1
+          fi
+          for s in scripts/deploy-alpha.sh scripts/pre-commit/pre-commit.sh scripts/pre-push/pre-push.sh tests/k8s/alpha/02-deploy-helm.sh tests/k8s/alpha/08-cleanup.sh; do
+            bash -n "$s"
+          done
+          echo "PASS: flutter_libs retired cleanly (3 paths absent, 2 workflow files checked, 5 scripts syntax-valid)"
+
   ci-gate:
     name: CI gate
     if: always()
@@ -820,6 +846,7 @@ jobs:
       - build-go
       - build-go-aaa
       - build-react-testutils
+      - verify-flutter-retired
       - build-penguin-pytest
       - build-go-rpc
       - build-go-dal
@@ -865,4 +892,5 @@ jobs:
           done
           echo "CI gate: expected=$expected ran-and-passed=$ran total-jobs=$total failures=$bad"
           if [ "$total" -eq 0 ]; then echo "::error::zero jobs examined"; exit 1; fi
+          if [ "$expected" -eq 0 ]; then echo "::error::zero expected jobs"; exit 1; fi
           [ "$bad" -eq 0 ]
