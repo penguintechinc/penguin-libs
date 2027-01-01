@@ -125,7 +125,7 @@ func SelfSignedTLSConfig() (*tls.Config, error) {
 
 // envOrDefault returns the environment variable value or a fallback.
 func envOrDefault(key, fallback string) string {
-	if v, ok := os.LookupEnv(key); ok && v != "" {
+	if v, ok := os.LookupEnv(key); ok {
 		return v
 	}
 	return fallback
