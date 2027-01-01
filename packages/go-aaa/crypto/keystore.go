@@ -8,6 +8,7 @@ package crypto
 
 import (
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
@@ -30,15 +31,32 @@ type KeyStore interface {
 	RotateKey() error
 }
 
+// MinRSAKeyBits is the minimum permitted RSA modulus size in bits.
+const MinRSAKeyBits = 4096
+
 // Algorithm identifies the key generation algorithm for a key store.
 type Algorithm string
 
 const (
-	// AlgorithmRS256 uses 2048-bit RSA keys with SHA-256.
+	// AlgorithmRS256 uses 4096-bit RSA keys with SHA-256.
 	AlgorithmRS256 Algorithm = "RS256"
+	// AlgorithmRS384 uses 4096-bit RSA keys with SHA-384.
+	AlgorithmRS384 Algorithm = "RS384"
+	// AlgorithmRS512 uses 4096-bit RSA keys with SHA-512.
+	AlgorithmRS512 Algorithm = "RS512"
 	// AlgorithmES256 uses P-256 elliptic curve keys with SHA-256.
+	//
+	// Deprecated: ES256 (P-256) is compromised and prohibited; use AlgorithmES384 or AlgorithmES512.
 	AlgorithmES256 Algorithm = "ES256"
+	// AlgorithmES384 uses P-384 elliptic curve keys with SHA-384.
+	AlgorithmES384 Algorithm = "ES384"
+	// AlgorithmES512 uses P-521 elliptic curve keys with SHA-512.
+	AlgorithmES512 Algorithm = "ES512"
 )
+
+const minECKeyBits = 384
+
+const errES256Prohibited = "algorithm ES256 (P-256) is prohibited: ECC curves at or below P-256 are compromised; use ES384 or ES512"
 
 // MemoryKeyStore is a thread-safe, in-memory key store that generates and
 // manages JWK keys without any persistent storage.
@@ -193,6 +211,9 @@ func (fks *FileKeyStore) loadFromDisk() (bool, error) {
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return false, fmt.Errorf("unmarshal key data: %w", err)
 	}
+	if stored.Algorithm == AlgorithmES256 {
+		return false, fmt.Errorf("%s", errES256Prohibited)
+	}
 
 	keySet, err := jwk.ParseString(string(stored.PrivateKey))
 	if err != nil {
@@ -205,6 +226,9 @@ func (fks *FileKeyStore) loadFromDisk() (bool, error) {
 	signingKey, ok := keySet.Key(0)
 	if !ok {
 		return false, fmt.Errorf("failed to retrieve key at index 0")
+	}
+	if err := ValidateKeyStrength(signingKey); err != nil {
+		return false, fmt.Errorf("invalid signing key strength: %w", err)
 	}
 
 	publicKey, err := signingKey.PublicKey()
@@ -250,13 +274,70 @@ func (fks *FileKeyStore) saveToDisk() error {
 	return os.WriteFile(fks.filePath, data, 0o600)
 }
 
+// ValidateKeyStrength verifies that key meets minimum PQC-hardened classical
+// strength requirements: EC curves >= 384 bits (P-384/P-521), RSA >= 4096 bits,
+// and no Ed25519 or unknown key types.
+func ValidateKeyStrength(key jwk.Key) error {
+	if key == nil {
+		return fmt.Errorf("keystore: key is nil")
+	}
+
+	var raw interface{}
+	if err := key.Raw(&raw); err != nil {
+		return fmt.Errorf("keystore: failed to extract raw key: %w", err)
+	}
+
+	switch k := raw.(type) {
+	case *ecdsa.PrivateKey:
+		if k == nil || k.Curve == nil {
+			return fmt.Errorf("keystore: EC private key or curve is nil")
+		}
+		if bits := k.Curve.Params().BitSize; bits < minECKeyBits {
+			return fmt.Errorf("keystore: EC curve bit size %d is below minimum %d; use P-384 or P-521", bits, minECKeyBits)
+		}
+		return nil
+	case *ecdsa.PublicKey:
+		if k == nil || k.Curve == nil {
+			return fmt.Errorf("keystore: EC public key or curve is nil")
+		}
+		if bits := k.Curve.Params().BitSize; bits < minECKeyBits {
+			return fmt.Errorf("keystore: EC curve bit size %d is below minimum %d; use P-384 or P-521", bits, minECKeyBits)
+		}
+		return nil
+	case ed25519.PrivateKey, ed25519.PublicKey:
+		return fmt.Errorf("keystore: Ed25519 keys are prohibited; use P-384, P-521, or RSA-%d", MinRSAKeyBits)
+	case *rsa.PrivateKey:
+		if k == nil || k.N == nil {
+			return fmt.Errorf("keystore: RSA private key or modulus is nil")
+		}
+		if bits := k.N.BitLen(); bits < MinRSAKeyBits {
+			return fmt.Errorf("keystore: RSA key size %d bits is below minimum %d bits", bits, MinRSAKeyBits)
+		}
+		return nil
+	case *rsa.PublicKey:
+		if k == nil || k.N == nil {
+			return fmt.Errorf("keystore: RSA public key or modulus is nil")
+		}
+		if bits := k.N.BitLen(); bits < MinRSAKeyBits {
+			return fmt.Errorf("keystore: RSA key size %d bits is below minimum %d bits", bits, MinRSAKeyBits)
+		}
+		return nil
+	default:
+		return fmt.Errorf("keystore: unsupported or prohibited key type %T", raw)
+	}
+}
+
 // generateKey creates a new raw private key for the given algorithm.
 func generateKey(algorithm Algorithm) (interface{}, error) {
 	switch algorithm {
-	case AlgorithmRS256:
-		return rsa.GenerateKey(rand.Reader, 2048)
+	case AlgorithmRS256, AlgorithmRS384, AlgorithmRS512:
+		return rsa.GenerateKey(rand.Reader, MinRSAKeyBits)
+	case AlgorithmES384:
+		return ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	case AlgorithmES512:
+		return ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
 	case AlgorithmES256:
-		return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		return nil, fmt.Errorf("%s", errES256Prohibited)
 	default:
 		return nil, fmt.Errorf("unsupported algorithm %q", algorithm)
 	}
@@ -267,8 +348,16 @@ func setKeyAlgorithm(key jwk.Key, algorithm Algorithm) error {
 	switch algorithm {
 	case AlgorithmRS256:
 		return key.Set(jwk.AlgorithmKey, jwa.RS256)
+	case AlgorithmRS384:
+		return key.Set(jwk.AlgorithmKey, jwa.RS384)
+	case AlgorithmRS512:
+		return key.Set(jwk.AlgorithmKey, jwa.RS512)
+	case AlgorithmES384:
+		return key.Set(jwk.AlgorithmKey, jwa.ES384)
+	case AlgorithmES512:
+		return key.Set(jwk.AlgorithmKey, jwa.ES512)
 	case AlgorithmES256:
-		return key.Set(jwk.AlgorithmKey, jwa.ES256)
+		return fmt.Errorf("%s", errES256Prohibited)
 	default:
 		return fmt.Errorf("unsupported algorithm %q", algorithm)
 	}

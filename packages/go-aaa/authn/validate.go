@@ -3,6 +3,7 @@ package authn
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -38,7 +39,13 @@ func (c *OIDCRPConfig) Validate() error {
 		c.Scopes = []string{"openid"}
 	}
 	if len(c.Algorithms) == 0 {
-		c.Algorithms = AllowedRPAlgorithms
+		c.Algorithms = slices.Clone(AllowedRPAlgorithms)
+	} else {
+		for _, alg := range c.Algorithms {
+			if !slices.Contains(AllowedRPAlgorithms, alg) {
+				return fmt.Errorf("oidc_rp_config: algorithm %q is not allowed; must be one of %v", alg, AllowedRPAlgorithms)
+			}
+		}
 	}
 	if c.ClockSkew == 0 {
 		c.ClockSkew = 30 * time.Second
@@ -56,7 +63,8 @@ type OIDCProviderConfig struct {
 	Issuer string
 	// Audiences lists the token audiences this provider issues tokens for (required).
 	Audiences []string
-	// Algorithm is the JWT signing algorithm. Must be RS256 or ES256. Defaults to RS256.
+	// Algorithm is the JWT signing algorithm. Must be one of AllowedProviderAlgorithms.
+	// Defaults to DefaultProviderAlgorithm ("ES384").
 	Algorithm string
 	// TokenTTL is the lifetime of issued access tokens. Defaults to 1 hour.
 	TokenTTL time.Duration
@@ -73,7 +81,7 @@ func (c *OIDCProviderConfig) Validate() error {
 		return fmt.Errorf("oidc_provider_config: audiences must contain at least one entry")
 	}
 	if c.Algorithm == "" {
-		c.Algorithm = "RS256"
+		c.Algorithm = DefaultProviderAlgorithm
 	}
 	if !isAllowedProviderAlgorithm(c.Algorithm) {
 		return fmt.Errorf("oidc_provider_config: algorithm %q is not allowed; must be one of %v", c.Algorithm, AllowedProviderAlgorithms)
@@ -137,10 +145,5 @@ func validateHTTPSURL(s string) error {
 
 // isAllowedProviderAlgorithm reports whether alg is in AllowedProviderAlgorithms.
 func isAllowedProviderAlgorithm(alg string) bool {
-	for _, allowed := range AllowedProviderAlgorithms {
-		if alg == allowed {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(AllowedProviderAlgorithms, alg)
 }
